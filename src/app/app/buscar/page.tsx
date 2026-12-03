@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { fmtDate } from "@/lib/dates";
@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "Buscar" };
 
 // Busca en movimientos, pendientes, cuentas, categorías, pagos que se repiten, deudas y ventas de cereal. Sin importar acentos.
 export default async function Search({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const q = ((await searchParams).q ?? "").trim().slice(0, 80);
   const db = getDb();
   const ws = workspace.id;

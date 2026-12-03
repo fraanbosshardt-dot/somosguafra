@@ -1,3 +1,4 @@
+import "@/app/nx.css";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/brand";

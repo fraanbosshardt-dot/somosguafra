@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { requireWorkspace, canUse } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { calendar, cardGroups, statementAmount } from "@/server/cards";
 import { StatementForm } from "./statement-form";
@@ -46,7 +47,7 @@ const NOTICE: Record<string, string> = {
 export default async function CardDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const db = getDb();
   const today = todayIn(workspace.timezone);
   const groups = await cardGroups(db, workspace.id, today);
@@ -211,7 +212,7 @@ export default async function CardDetail({ params, searchParams }: { params: Pro
           </ActionForm>}
           {sel === "editar" && <><ActionForm action={updateCardAction} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 640 }}>
             <input type="hidden" name="cardId" value={card.id} />
-            <CardFields edit accounts={accounts} base={workspace.baseCurrency} d={{ name: card.name, issuer: card.issuer, last4: card.last4 ?? "", limit: Number(card.limitAmount).toString().replace(".", ","), closingDay: String(card.closingDay), dueDay: String(card.dueDay), currency: card.currency, payAccountId: card.payAccountId ?? undefined, currency2: ch?.card.currency ?? null, financeRate: card.financeRate ? Number(card.financeRate).toString().replace(".", ",") : "", monthlyFee: card.monthlyFee ? Number(card.monthlyFee).toString().replace(".", ",") : "", alertPct: card.alertPct ? String(card.alertPct) : "", holders: holders.join(", ") }} />
+            <CardFields edit accounts={accounts} base={workspace.baseCurrency} d={{ mode: card.mode, name: card.name, issuer: card.issuer, last4: card.last4 ?? "", limit: Number(card.limitAmount).toString().replace(".", ","), closingDay: String(card.closingDay), dueDay: String(card.dueDay), currency: card.currency, payAccountId: card.payAccountId ?? undefined, currency2: ch?.card.currency ?? null, financeRate: card.financeRate ? Number(card.financeRate).toString().replace(".", ",") : "", monthlyFee: card.monthlyFee ? Number(card.monthlyFee).toString().replace(".", ",") : "", alertPct: card.alertPct ? String(card.alertPct) : "", holders: holders.join(", ") }} />
             <label className="field">Estado<select name="active" defaultValue={card.active ? "on" : "off"}><option value="on">Activa</option><option value="off">Dada de baja (deja de sumar resúmenes)</option></select></label>
             <div><Submit>Guardar cambios</Submit></div>
           </ActionForm><div style={{ marginTop: 18 }}><form action={deleteCardAction} className="dz" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>

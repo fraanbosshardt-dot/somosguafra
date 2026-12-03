@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { grainTimeline, monthlyGrainRules, type GrainRow } from "@/server/grain";
 import { dec, formatMoney, ZERO } from "@/lib/money";
@@ -24,7 +25,7 @@ const LISTO: Record<string, string> = {
 };
 
 export default async function Grain({ searchParams }: { searchParams: Promise<{ u?: string; mensual?: string; listo?: string; cargar?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   if (!(await canUse(plan, "cereal"))) return <ProGate crumb="Mi dinero" title="Ventas de cereal" text="Para productores: cargá cada venta en quintales o toneladas, con precio por tonelada, impuestos y descuentos. El neto se suma solo a tus ingresos." trialUsed={!!workspace.subscription?.trialEndsAt} />;
   const sp = await searchParams;
   const unit = sp.u === "t" ? "t" : "qq";
@@ -143,7 +144,7 @@ export default async function Grain({ searchParams }: { searchParams: Promise<{ 
       {rows.length > 0 && <div className="card"><div className="list gr-list">{list}</div></div>}
 
       <div className="card">
-        <div className="chead"><div><h3>Cereal sin vender</h3><p className="sub">Lo que tenés guardado, con un precio de referencia por tonelada. Suma a tu patrimonio y, al cargar una venta, sale de acá.</p></div></div>
+        <div className="chead"><div><h3>Cereal sin vender</h3><p className="sub">Seguimiento opcional de lo que tenés guardado: suma a tu patrimonio y las ventas lo descuentan. Si una venta supera la cantidad registrada, actualizá el stock antes de guardarla.</p></div></div>
         {stock.length > 0 && <div className="list">{stock.map((g) => (
           <div className="li" key={g.id}>
             <div className="grow"><div className="t">{g.grain} · {qty(g.tonnes)}</div><div className="s">{formatMoney(g.pricePerTonne, g.currency)} la tonelada</div></div>

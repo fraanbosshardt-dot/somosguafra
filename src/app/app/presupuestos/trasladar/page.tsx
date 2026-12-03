@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { previewBudgetCarry } from "@/server/budget-carry";
 import { formatMoney } from "@/lib/money";
@@ -10,8 +11,10 @@ import { ActionForm, Submit } from "@/components/forms";
 import { carryAction } from "./actions";
 export const metadata = { title: "Trasladar margen" };
 export default async function Carry({ searchParams }: { searchParams: Promise<{ desde?: string }> }) {
-  const { workspace, plan } = await requireWorkspace(), sp = await searchParams;
-  const today = todayIn(workspace.timezone), from = sp.desde ?? addMonths(period(today), -1), cur = workspace.baseCurrency;
+  const { workspace, plan } = await requireAppContext(), sp = await searchParams;
+  const today = todayIn(workspace.timezone), from = sp.desde ?? addMonths(period(today), -1);
+  const source = await getDb().budget.findUnique({ where: { workspaceId_period: { workspaceId: workspace.id, period: from } }, select: { currency: true } });
+  const cur = source?.currency ?? workspace.baseCurrency;
   let preview: Awaited<ReturnType<typeof previewBudgetCarry>> | null = null, error = "";
   const allowed = await canUse(plan, "informes");
   if (allowed) try { preview = await previewBudgetCarry(getDb(), workspace.id, from, cur, today); } catch (e) { if (!(e instanceof UserError)) throw e; error = e.message; }

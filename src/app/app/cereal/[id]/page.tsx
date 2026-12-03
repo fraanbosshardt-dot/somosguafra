@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { dec, formatMoney } from "@/lib/money";
 import { isoDate } from "@/lib/dates";
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: "Editar venta de cereal" };
 const num = (v: unknown, places = 2) => dec(v as string).toDecimalPlaces(places).toString().replace(".", ",");
 
 export default async function EditGrain({ params }: { params: Promise<{ id: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   if (!(await canUse(plan, "cereal"))) return <ProGate crumb="Mi dinero" title="Ventas de cereal" text="El módulo Agro es parte de Pro." trialUsed={!!workspace.subscription?.trialEndsAt} />;
   const { id } = await params;
   const db = getDb();

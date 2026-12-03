@@ -68,6 +68,19 @@ async function pay(id: string, agreement: string, status = "approved", start = n
 }
 const sub = () => t.db.subscription.findUniqueOrThrow({ where: { workspaceId: ws } });
 
+it.each(["pending", "in_process", "authorized", "in_mediation", "approved"])("un pago %s ligado a la solicitud impide descartarla, reemplazarla o abrir otra vez el checkout", async status => {
+  const id = await checkout(), pending = await t.db.billingAgreement.findUniqueOrThrow({ where: { providerRef: id } });
+  const before = await sub();
+  await t.db.invoice.create({ data: { workspaceId: ws, provider: "fixture", providerRef: `guard-${id}`, agreementRef: id, status, amount: "7499", currency: "ARS" } });
+  calls.length = 0;
+  await expect(discardPendingCheckout(t.db, ws)).rejects.toThrow(/pago|confirmación/);
+  await expect(resumeCheckout(t.db, ws)).rejects.toThrow(/pago|confirmación/);
+  await expect(startCheckout(t.db, ws, "test@test.com", "yearly", "https://example.invalid/return", undefined, undefined, pending.id)).rejects.toThrow(/pago|confirmación/);
+  expect(calls.some(c => c.method === "POST" || c.method === "PUT")).toBe(false);
+  expect((await t.db.billingAgreement.findUniqueOrThrow({ where: { id: pending.id } })).cancelRequestedAt).toBeNull();
+  expect(await sub()).toEqual(before);
+});
+
 describe("ciclo completo de suscripción", () => {
   it("una autorización ocurrida durante la comprobación final impide cancelar y reemplazar el contrato", async () => {
     const id = await checkout(); const pending = await t.db.billingAgreement.findUniqueOrThrow({ where: { providerRef: id } });
@@ -198,12 +211,40 @@ describe("ciclo completo de suscripción", () => {
     expect(publicPlan(await sub(), true)).toMatchObject({ access: "trial", billing: "scheduled", billingCycle: "yearly", canSubscribe: false, canUpgradeAnnual: false });
   });
   it("retomar una solicitud conserva importe y cupón sin crear otro acuerdo", async () => {
+    await t.db.coupon.create({ data: { code: "LOCAL-CUPON", percentOff: 10 } });
     const url = await startCheckout(t.db, ws, "test@test.com", "yearly", "https://somosguafra.com/app", { code: "LOCAL-CUPON", percentOff: 10 });
     expect(await resumeCheckout(t.db, ws)).toBe(url);
     expect(calls.filter(c => c.method === "POST")).toHaveLength(1);
     const row = await t.db.billingAgreement.findFirstOrThrow({ where: { workspaceId: ws } });
     expect(row.couponCode).toBe("LOCAL-CUPON");
     expect(Number(row.amount)).toBe(67491);
+  });
+  it("reserva el último cupo y honra el precio aunque se pause el cupón antes de autorizar", async () => {
+    await t.db.coupon.create({ data: { code: "LAST-COUPON", percentOff: 10, maxUses: 1 } });
+    const url = await startCheckout(t.db, ws, "test@test.com", "monthly", "https://somosguafra.com/app", { code: "LAST-COUPON", percentOff: 10 });
+    const other = await t.db.user.create({ data: { email: `coupon-${++sequence}@audit.invalid`, name: "Fixture", passwordHash: "" } });
+    const otherWs = await createWorkspaceForUser(t.db, other.id);
+    await expect(startCheckout(t.db, otherWs.id, other.email, "monthly", "https://somosguafra.com/app", { code: "LAST-COUPON", percentOff: 10 })).rejects.toThrow(/cupos/);
+    await t.db.coupon.update({ where: { code: "LAST-COUPON" }, data: { active: false, uses: 1 } });
+    const id = new URL(url).searchParams.get("preapproval_id")!;
+    await authorize(id);
+    await authorize(id);
+    await pay(`coupon-payment-${++sequence}`, id);
+    expect((await sub()).providerRef).toBe(id);
+    expect(effectivePlan(await sub())).toBe("PRO");
+    expect((await t.db.coupon.findUniqueOrThrow({ where: { code: "LAST-COUPON" } })).uses).toBe(2);
+    expect(await t.db.invoice.count({ where: { workspaceId: ws, status: "approved" } })).toBe(1);
+  });
+  it("dos espacios que compiten por el último cupón crean un solo checkout", async () => {
+    const code = "CONCURRENT-COUPON";
+    await t.db.coupon.create({ data: { code, percentOff: 10, maxUses: 1 } });
+    const u = await t.db.user.create({ data: { email: `coupon-race-${++sequence}@audit.invalid`, name: "Fixture", passwordHash: "" } });
+    const other = await createWorkspaceForUser(t.db, u.id);
+    const before = calls.filter(c => c.method === "POST").length;
+    const results = await Promise.allSettled([ws, other.id].map(space => startCheckout(t.db, space, "fixture@audit.invalid", "monthly", "https://somosguafra.com/app", { code, percentOff: 10 })));
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+    expect(calls.filter(c => c.method === "POST").length - before).toBe(1);
+    expect(await t.db.billingAgreement.count({ where: { couponCode: code } })).toBe(1);
   });
   it("retomar un checkout ya autorizado actualiza el estado y no repite la compra", async () => {
     const id = await checkout(); agreements.get(id)!.status = "authorized";

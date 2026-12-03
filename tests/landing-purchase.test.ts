@@ -46,6 +46,12 @@ it("a pending payment remains in Mi plan even without a local active agreement",
   await t.db.invoice.create({ data: { workspaceId: w.id, provider: "mercadopago", providerRef: `${w.id}-invoice`, status: "in_process", amount: 7499, currency: "ARS" } });
   expect(await run(u.id)).toBe(PLAN_PAGE); expect(remote.checkout).not.toHaveBeenCalled();
 });
+it.each(["authorized", "in_mediation"])("an unassociated %s payment is reviewed instead of creating another checkout", async status => {
+  const { u, w } = await account();
+  await t.db.invoice.create({ data: { workspaceId: w.id, provider: "mercadopago", providerRef: `${w.id}-invoice`, status, amount: 7499, currency: "ARS" } });
+  expect(await run(u.id)).toBe(PLAN_PAGE);
+  expect(remote.checkout).not.toHaveBeenCalled();
+});
 it("a canceled but covered account returns to the app; after expiry it can contract again", async () => {
   const { u, w } = await account();
   await t.db.subscription.update({ where: { workspaceId: w.id }, data: { plan: "PRO", status: "CANCELED", provider: "mercadopago", providerRef: "previous", currentPeriodEnd: new Date(Date.now() + 864e5) } });

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { recurringCosts } from "@/server/recurring-costs";
 import { todayIn } from "@/lib/dates";
@@ -9,7 +10,7 @@ import { ProGate } from "@/components/pro";
 const FREQUENCY:Record<string,string>={DAILY:"Diario",WEEKLY:"Semanal",BIWEEKLY:"Cada 2 semanas",MONTHLY:"Mensual",BIMONTHLY:"Cada 2 meses",QUARTERLY:"Trimestral",SEMIANNUAL:"Semestral",ANNUAL:"Anual",CUSTOM:"Mensual personalizado"};
 export const metadata = { title: "Costo de mis servicios" };
 export default async function Costs() {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   if (!await canUse(plan,"informes")) return <ProGate crumb="Planificar" title="Costo de mis servicios" text="Reuní gastos recurrentes y suscripciones de tarjeta y compará su equivalente anual, por moneda." trialUsed={!!workspace.subscription?.trialEndsAt} />;
   const data = await recurringCosts(getDb(),workspace.id,todayIn(workspace.timezone));
   return <><PageHead crumb="Planificar" title="Costo de mis servicios" desc="Los gastos activos que se repiten, reunidos en una sola vista." actions={<Link className="btn" href="/app/recurrentes">Editar recurrentes</Link>} />

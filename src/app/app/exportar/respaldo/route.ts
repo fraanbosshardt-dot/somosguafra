@@ -4,9 +4,9 @@ import { exportBackup } from "@/server/io";
 
 // Respaldo completo del espacio en JSON.
 export async function GET() {
-  const { user, workspace } = await requireWorkspace();
+  const { user, workspace, membership } = await requireWorkspace();
   const [backup, preferences] = await Promise.all([
-    exportBackup(getDb(), workspace.id),
+    exportBackup(getDb(), workspace.id, membership.role === "OWNER"),
     getDb().communicationPreference.findUnique({ where: { userId: user.id } }),
   ]);
   // Solo las preferencias de quien descarga: no exponer las de otros miembros.

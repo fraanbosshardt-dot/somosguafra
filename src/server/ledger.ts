@@ -13,12 +13,19 @@ import { period, periodEnd, periodStart } from "@/lib/dates";
 import type Decimal from "decimal.js";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
-import { lockWorkspace } from "./workspace-lock";
+import { inTransaction, lockWorkspace, type DataClient } from "./workspace-lock";
+import { debtForPayment, manualDebtPaid, refreshManualDebt, structuredDebtPayment } from "./debt-payment-state";
 
 export type Db = PrismaClient;
 type Tx = Prisma.TransactionClient;
 
 export class UserError extends Error {}
+
+// El libro monetario almacena centésimos. Las cantidades de inversiones tienen
+// su propia precisión; nunca redondear silenciosamente una fracción de BTC.
+export function assertMoneyPrecision(value: MoneyValue, currency: string) {
+  if (currency === "BTC" && !dec(value).eq(round2(value))) throw new UserError("Este importe en BTC necesita más precisión de la que admiten las cuentas de dinero. Registrá las fracciones de Bitcoin como cantidad en Inversiones; no se guardó el importe redondeado.");
+}
 
 const money = (v: MoneyValue) => round2(v).toFixed(2);
 
@@ -46,6 +53,7 @@ export async function createAccount(
 ) {
   const name = input.name.trim();
   if (!name) throw new UserError("Poné un nombre para la cuenta.");
+  assertMoneyPrecision(input.initialBalance, input.currency);
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
     if (input.type !== "CREDIT_CARD" && !(await resourceQuotaAvailable(tx, ws, "accounts"))) throw new UserError("El plan Gratis incluye 5 cuentas activas. Desactivá una o pasá a Pro.");
@@ -112,7 +120,12 @@ async function refreshStatus(db: Tx, obligationId: string) {
   if (ob.status === "CANCELLED") return ob;
   const paid = paidSoFar(ob);
   const status = paid.gte(dec(ob.amount)) ? "SETTLED" : paid.gt(0) ? "PARTIAL" : "PENDING";
-  return db.obligation.update({ where: { id: ob.id }, data: { status } });
+  const updated = await db.obligation.update({ where: { id: ob.id }, data: { status } });
+  if (ob.sourceType === "debt" && ob.sourceId) {
+    const open = await db.obligation.count({ where: { workspaceId: ob.workspaceId, sourceType: "debt", sourceId: ob.sourceId, status: { in: ["PENDING", "PARTIAL"] } } });
+    await db.debt.updateMany({ where: { id: ob.sourceId, workspaceId: ob.workspaceId, status: { in: ["ACTIVE", "PAID"] } }, data: { status: open ? "ACTIVE" : "PAID" } });
+  }
+  return updated;
 }
 
 export type MovementInput = {
@@ -135,7 +148,7 @@ export type MovementInput = {
   userId?: string | null;
 };
 
-export async function recordMovement(db: Db, ws: string, input: MovementInput) {
+export async function recordMovement(db: DataClient, ws: string, input: MovementInput) {
   const description = input.description.trim();
   if (!description) throw new UserError("Falta el concepto.");
   const amount = round2(input.amount);
@@ -154,7 +167,7 @@ export async function recordMovement(db: Db, ws: string, input: MovementInput) {
     if (dup) return { transactionId: dup.id, obligationId: dup.obligationId, duplicate: true };
   }
 
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
     if (input.idempotencyKey) {
       const existing = await tx.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: input.idempotencyKey } });
@@ -164,6 +177,9 @@ export async function recordMovement(db: Db, ws: string, input: MovementInput) {
     }
     const account = await ownAccount(tx, ws, input.accountId);
     const category = await ownCategory(tx, ws, input.categoryId, input.kind);
+    assertMoneyPrecision(input.amount, account.currency);
+    if (input.paidAmount != null) assertMoneyPrecision(input.paidAmount, account.currency);
+    for (const split of splits ?? []) assertMoneyPrecision(split.amount, account.currency);
     const refDate = input.effectiveDate ?? input.dueDate!;
     const economicPeriod = input.economicPeriod ?? period(refDate);
     if (!/^\d{4}-\d{2}$/.test(economicPeriod)) throw new UserError("El mes al que corresponde no es válido.");
@@ -240,11 +256,11 @@ export async function recordMovement(db: Db, ws: string, input: MovementInput) {
 }
 
 export async function payObligation(
-  db: Db,
+  db: DataClient,
   ws: string,
   input: { obligationId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null; settle?: boolean; updateFuture?: boolean },
 ) {
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
     // Bloquea el pendiente hasta terminar: dos toques seguidos no registran el pago dos veces.
     await tx.$queryRaw`SELECT "id" FROM "Obligation" WHERE "id" = ${input.obligationId} AND "workspaceId" = ${ws} FOR UPDATE`;
@@ -253,6 +269,7 @@ export async function payObligation(
     if (ob.status === "SETTLED" || ob.status === "CANCELLED") throw new UserError("Ese pendiente ya está cerrado.");
     const account = await ownAccount(tx, ws, input.accountId);
     if (account.currency !== ob.currency) throw new UserError(`Elegí una cuenta en ${ob.currency}.`);
+    assertMoneyPrecision(input.amount, account.currency);
     const amount = round2(input.amount);
     const left = remaining(ob);
     if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
@@ -308,10 +325,7 @@ export async function payObligation(
       }
     }
     const updated = await refreshStatus(tx, ob.id);
-    if (ob.sourceType === "debt" && ob.sourceId && updated.status === "SETTLED") {
-      const left = await tx.obligation.count({ where: { workspaceId: ws, sourceType: "debt", sourceId: ob.sourceId, status: { in: ["PENDING", "PARTIAL"] } } });
-      if (left === 0) await tx.debt.updateMany({ where: { id: ob.sourceId, workspaceId: ws, status: "ACTIVE" }, data: { status: "PAID" } });
-    }
+
     return { transactionId: t.id, status: updated.status, remaining: left.minus(amount) };
   });
 }
@@ -367,6 +381,7 @@ export async function updateObligation(db: Db, ws: string, id: string, input: { 
   const amount = round2(input.amount);
   if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   const paid = paidSoFar(ob);
+  assertMoneyPrecision(input.amount, ob.currency);
   if (paid.gt(amount)) throw new UserError(`Ya ${ob.direction === "RECEIVABLE" ? "cobraste" : "pagaste"} ${paid.toFixed(2).replace(".", ",")}: el importe no puede ser menor.`);
   await ownCategory(db, ws, input.categoryId, ob.direction === "RECEIVABLE" ? "INCOME" : "EXPENSE");
   return db.$transaction(async (tx) => {
@@ -426,6 +441,8 @@ export async function recordTransfer(
     }
     const from = await ownAccount(tx, ws, input.fromAccountId);
     const to = await ownAccount(tx, ws, input.toAccountId);
+    assertMoneyPrecision(input.amount, from.currency);
+    if (input.toAmount != null) assertMoneyPrecision(input.toAmount, to.currency);
     let toAmount = amount;
     if (from.currency !== to.currency) {
       if (input.toAmount == null) throw new UserError("Entre monedas distintas, indicá la cotización o el importe que entra.");
@@ -455,6 +472,7 @@ export async function adjustBalance(db: Db, ws: string, input: { accountId: stri
     await lockWorkspace(tx, ws);
     const account = await ownAccount(tx, ws, input.accountId);
     const current = (await accountBalances(tx, ws, input.date)).get(account.id) ?? ZERO;
+    assertMoneyPrecision(input.targetBalance, account.currency);
     const diff = round2(input.targetBalance).minus(current);
     await tx.account.update({ where: { id: account.id }, data: { lastReconciledAt: new Date() } });
     if (diff.isZero()) return { diff, transactionId: null };
@@ -482,21 +500,23 @@ export async function adjustBalance(db: Db, ws: string, input: { accountId: stri
 const SAME_LOAD_MS = 10_000; // un pendiente creado junto con el movimiento (pagado en parte, por ejemplo) se borra con él
 
 export async function deleteMovement(db: Db, ws: string, id: string) {
-  const t = await db.transaction.findFirst({ where: { id, workspaceId: ws }, include: { obligation: true, reversedBy: true } });
-  if (!t) throw new UserError("No encontramos ese movimiento.");
-  if (t.obligation?.sourceType === "grain") throw new UserError("Este cobro es de una venta de cereal: borrala o corregila desde Ventas de cereal.");
-  if (t.type === "DEBT_DISBURSEMENT") throw new UserError("Es la plata de un préstamo: borrá o cancelá el préstamo desde Deudas y préstamos.");
-  // Todo lo que se va junto: las dos patas de una transferencia y, si estaba anulado, su anulación.
-  const ids = new Set<string>([t.id]);
-  if (t.transferGroupId) for (const l of await db.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId }, select: { id: true } })) ids.add(l.id);
-  for (const x of await db.transaction.findMany({ where: { workspaceId: ws, OR: [{ reversalOfId: { in: [...ids] } }, { id: t.reversalOfId ?? "" }] }, select: { id: true, transferGroupId: true } })) {
-    ids.add(x.id);
-    if (x.transferGroupId) for (const l of await db.transaction.findMany({ where: { workspaceId: ws, transferGroupId: x.transferGroupId }, select: { id: true } })) ids.add(l.id);
-  }
-  const all = await db.transaction.findMany({ where: { id: { in: [...ids] } }, select: { id: true, obligationId: true, createdAt: true } });
-  const obIds = [...new Set(all.map((x) => x.obligationId).filter(Boolean) as string[])];
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const t = await tx.transaction.findFirst({ where: { id, workspaceId: ws }, include: { obligation: true, reversedBy: true } });
+    if (!t) throw new UserError("No encontramos ese movimiento.");
+    const paymentDebt = await debtForPayment(tx, ws, t);
+    if (structuredDebtPayment(paymentDebt, t)) throw new UserError("Este pago modificó el cronograma o una cancelación de la deuda. No se puede alterar aisladamente desde Movimientos: revisalo en Deudas y préstamos.");
+    if (t.obligation?.sourceType === "grain") throw new UserError("Este cobro es de una venta de cereal: borrala o corregila desde Ventas de cereal.");
+    if (t.type === "DEBT_DISBURSEMENT") throw new UserError("Es la plata de un préstamo: borrá o cancelá el préstamo desde Deudas y préstamos.");
+    // Todo lo que se va junto: las dos patas de una transferencia y, si estaba anulado, su anulación.
+    const ids = new Set<string>([t.id]);
+    if (t.transferGroupId) for (const l of await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId }, select: { id: true } })) ids.add(l.id);
+    for (const x of await tx.transaction.findMany({ where: { workspaceId: ws, OR: [{ reversalOfId: { in: [...ids] } }, { id: t.reversalOfId ?? "" }] }, select: { id: true, transferGroupId: true } })) {
+      ids.add(x.id);
+      if (x.transferGroupId) for (const l of await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: x.transferGroupId }, select: { id: true } })) ids.add(l.id);
+    }
+    const all = await tx.transaction.findMany({ where: { id: { in: [...ids] } }, select: { id: true, obligationId: true, createdAt: true } });
+    const obIds = [...new Set(all.map((x) => x.obligationId).filter(Boolean) as string[])];
     const list = [...ids];
     await tx.installmentPlan.deleteMany({ where: { transactionId: { in: list }, card: { workspaceId: ws } } });
     await tx.investmentMovement.deleteMany({ where: { transactionId: { in: list }, investment: { workspaceId: ws } } });
@@ -509,11 +529,11 @@ export async function deleteMovement(db: Db, ws: string, id: string) {
       if (!ob) continue;
       const bornTogether = !ob.recurringRuleId && !ob.sourceType && all.some((x) => x.obligationId === ob.id && Math.abs(x.createdAt.getTime() - ob.createdAt.getTime()) < SAME_LOAD_MS);
       if (bornTogether && ob.payments.length === 0) { await tx.obligation.delete({ where: { id: ob.id } }); continue; }
-      const updated = await refreshStatus(tx, ob.id);
-      // Una deuda que había quedado pagada vuelve a estar activa si se borra un pago.
-      if (ob.sourceType === "debt" && ob.sourceId && updated.status !== "SETTLED") await tx.debt.updateMany({ where: { id: ob.sourceId, workspaceId: ws, status: "PAID" }, data: { status: "ACTIVE" } });
+      await refreshStatus(tx, ob.id);
     }
+    await refreshManualDebt(tx, ws, paymentDebt);
     return { deleted: list.length };
+
   });
 }
 
@@ -524,28 +544,35 @@ export async function updateMovement(
   id: string,
   input: { description: string; categoryId: string | null; effectiveDate: Date; economicPeriod: string; notes: string | null; amount?: MoneyValue | null; accountId?: string | null },
 ) {
-  const t = await db.transaction.findFirst({ where: { id, workspaceId: ws }, include: { reversedBy: true, obligation: true } });
-  if (!t) throw new UserError("No encontramos ese movimiento.");
-  if (t.reversalOfId || t.reversedBy) throw new UserError("Este movimiento estaba anulado: borralo y cargalo de nuevo.");
-  const description = input.description.trim();
-  if (!description) throw new UserError("Escribí el concepto.");
-  if (input.categoryId && !(await db.category.findFirst({ where: { id: input.categoryId, workspaceId: ws } }))) throw new UserError("No encontramos esa categoría.");
-  const plan = await db.installmentPlan.findFirst({ where: { transactionId: t.id } });
-  const fixedAmount = !!plan || t.obligation?.sourceType === "grain" || t.type === "DEBT_DISBURSEMENT" || t.type === "INVESTMENT";
-  const amount = input.amount != null && !fixedAmount ? round2(input.amount) : null;
-  if (amount && !amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
-  // Cuenta: solo en gastos e ingresos comunes, y a otra de la misma moneda.
-  let accountId: string | null = null;
-  if (input.accountId && input.accountId !== t.accountId) {
-    if (t.transferGroupId || t.obligationId || plan || (t.type !== "INCOME" && t.type !== "EXPENSE")) throw new UserError("La cuenta de este movimiento no se cambia: borralo y cargalo de nuevo.");
-    const acc = await ownAccount(db, ws, input.accountId);
-    if (acc.currency !== t.currency) throw new UserError(`Elegí una cuenta en ${t.currency}.`);
-    accountId = acc.id;
-  }
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const t = await tx.transaction.findFirst({ where: { id, workspaceId: ws }, include: { reversedBy: true, obligation: true } });
+    if (!t) throw new UserError("No encontramos ese movimiento.");
+    const paymentDebt = await debtForPayment(tx, ws, t);
+    if (structuredDebtPayment(paymentDebt, t)) throw new UserError("Este pago modificó el cronograma o una cancelación de la deuda. No se puede alterar aisladamente desde Movimientos: revisalo en Deudas y préstamos.");
+    if (t.reversalOfId || t.reversedBy) throw new UserError("Este movimiento estaba anulado: borralo y cargalo de nuevo.");
+    const description = input.description.trim();
+    if (!description) throw new UserError("Escribí el concepto.");
+    if (input.categoryId && !(await tx.category.findFirst({ where: { id: input.categoryId, workspaceId: ws } }))) throw new UserError("No encontramos esa categoría.");
+    const plan = await tx.installmentPlan.findFirst({ where: { transactionId: t.id } });
+    const fixedAmount = !!plan || t.obligation?.sourceType === "grain" || t.type === "DEBT_DISBURSEMENT" || t.type === "INVESTMENT";
+    const amount = input.amount != null && !fixedAmount ? round2(input.amount) : null;
+    if (amount && paymentDebt && !paymentDebt._count.schedule) {
+      const paid = await manualDebtPaid(tx, ws, paymentDebt.id);
+      if (paid.minus(t.amount).plus(amount).gt(paymentDebt.principal)) throw new UserError("El total de pagos superaría el capital de la deuda. Revisá el importe pendiente.");
+    }
+    if (input.amount != null && !fixedAmount) assertMoneyPrecision(input.amount, t.currency);
+    if (amount && !amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
+    // Cuenta: solo en gastos e ingresos comunes, y a otra de la misma moneda.
+    let accountId: string | null = null;
+    if (input.accountId && input.accountId !== t.accountId) {
+      if (t.transferGroupId || t.obligationId || plan || (t.type !== "INCOME" && t.type !== "EXPENSE")) throw new UserError("La cuenta de este movimiento no se cambia: borralo y cargalo de nuevo.");
+      const acc = await ownAccount(tx, ws, input.accountId);
+      if (acc.currency !== t.currency) throw new UserError(`Elegí una cuenta en ${t.currency}.`);
+      accountId = acc.id;
+    }
     const common = { effectiveDate: input.effectiveDate, ...(amount ? { amount: money(amount) } : {}) };
-    await tx.transaction.update({ where: { id: t.id }, data: { ...common, description: description.slice(0, 140), categoryId: t.type === "TRANSFER" ? null : input.categoryId, economicPeriod: input.economicPeriod, notes: input.notes, ...(accountId ? { accountId } : {}) } });
+    await tx.transaction.update({ where: { id: t.id }, data: { ...common, description: description.slice(0, 140), categoryId: t.type === "TRANSFER" ? null : input.categoryId, economicPeriod: input.economicPeriod, notes: t.type === "DEBT_PAYMENT" && t.notes?.startsWith("debt:") ? t.notes : input.notes, ...(accountId ? { accountId } : {}) } });
     // Transferencia en la misma moneda: la otra pata cambia igual (importe y fecha).
     if (t.transferGroupId) {
       const legs = await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId, id: { not: t.id } } });
@@ -553,14 +580,18 @@ export async function updateMovement(
       for (const l of legs) await tx.transaction.update({ where: { id: l.id }, data: { effectiveDate: input.effectiveDate, ...(amount && sameCurrency ? { amount: money(amount) } : {}) } });
     }
     if (t.obligationId && amount) await refreshStatus(tx, t.obligationId);
+    await refreshManualDebt(tx, ws, paymentDebt);
+
   });
 }
 
-export async function reverseTransaction(db: Db, ws: string, transactionId: string, userId?: string | null) {
-  return db.$transaction(async (tx) => {
+export async function reverseTransaction(db: DataClient, ws: string, transactionId: string, userId?: string | null) {
+  return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
     const t = await tx.transaction.findFirst({ where: { id: transactionId, workspaceId: ws }, include: { reversedBy: true } });
     if (!t) throw new UserError("No encontramos ese movimiento.");
+    const paymentDebt = await debtForPayment(tx, ws, t);
+    if (structuredDebtPayment(paymentDebt, t)) throw new UserError("Este pago modificó el cronograma o una cancelación de la deuda. No se puede alterar aisladamente desde Movimientos: revisalo en Deudas y préstamos.");
     if (t.reversalOfId) throw new UserError("Ese movimiento ya es una reversa.");
     if (t.reversedBy) throw new UserError("Ese movimiento ya fue revertido.");
     const legs = t.transferGroupId ? await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId } }) : [t];
@@ -581,11 +612,13 @@ export async function reverseTransaction(db: Db, ws: string, transactionId: stri
           obligationId: leg.obligationId,
           transferGroupId: group,
           reversalOfId: leg.id,
+          notes: leg.type === "DEBT_PAYMENT" ? leg.notes : null,
           createdById: userId ?? null,
         },
       });
       if (leg.obligationId) await refreshStatus(tx, leg.obligationId);
     }
+    await refreshManualDebt(tx, ws, paymentDebt);
   });
 }
 

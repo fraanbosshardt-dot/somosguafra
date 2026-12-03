@@ -1,16 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Shell } from "@/components/shell";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { todayIn } from "@/lib/dates";
 import { logoutAction } from "@/app/actions/auth";
-import { materialize } from "@/server/recurring";
-import { closeStatements } from "@/server/cards";
-import { coverOlderSales } from "@/server/grain";
-import { MATERIALIZE_DAYS } from "@/server/forecast";
-import { roleFor } from "@/server/admin-team";
-import { announcement, announcementFor, systemSettings } from "@/server/settings";
+import { announcement, announcementFor } from "@/server/settings";
 import { Icon } from "@/components/icons";
 import { BigTextSync } from "@/components/big-text";
 import { switchWorkspaceAction } from "@/app/actions/sharing";
@@ -26,10 +22,9 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { user, workspace, modules, plan, membership } = await requireWorkspace();
+  const { user, workspace, modules, plan, membership, sys, role } = await requireAppContext();
   const db = getDb();
   // Mantenimiento (Panel → Sistema): una pantalla completa en vez de la app. El equipo del panel sí entra, para revisar.
-  const [sys, role] = await Promise.all([systemSettings(db), roleFor(db, user.email)]);
   if (sys.maintenance && !role) {
     return (
       <><main className="maint" role="main">
@@ -44,17 +39,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   }
   const today = todayIn(workspace.timezone);
-  // Pendientes de reglas recurrentes y resúmenes de tarjeta ya cerrados: se generan solos y sin duplicar.
-  // Pendientes de reglas y resúmenes cerrados: se recalculan al cambiar el día o cada 15 minutos, no en cada página.
-  // Las acciones que crean reglas o cargan resúmenes ya los generan en el momento.
-  const kept = workspace.housekeptAt;
-  if (!kept || kept < today || Date.now() - kept.getTime() > 15 * 60_000) {
-    await materialize(db, workspace.id, new Date(today.getTime() + MATERIALIZE_DAYS * 864e5));
-    await closeStatements(db, workspace.id, today);
-    // Ventas de cereal cargadas antes de la venta mensual: su mes no se cuenta dos veces (no hace nada si ya está).
-    if (modules.cereal) await coverOlderSales(db, workspace.id, today);
-    await db.workspace.update({ where: { id: workspace.id }, data: { housekeptAt: new Date() } });
-  }
   const [overdue, ann] = await Promise.all([
     db.obligation.count({ where: { workspaceId: workspace.id, status: { in: ["PENDING", "PARTIAL"] }, dueDate: { lt: today } } }),
     announcement(db),

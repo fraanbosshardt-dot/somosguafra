@@ -16,7 +16,7 @@ export function GrainForm({ action, d, accounts, cur, mode, settled, submit }: {
 }) {
   const grains = GRAINS.includes(d.grain) ? GRAINS : [d.grain, ...GRAINS];
   return (
-    <ActionForm action={action} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 680 }}>
+    <ActionForm action={action} idempotent={mode === "new"} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 680 }}>
       {d.id && <input type="hidden" name="id" value={d.id} />}
       <div className="frow"><label className="field">Fecha de venta<input name="saleDate" type="date" defaultValue={d.saleDate} /></label><label className="field">Cereal<select name="grain" defaultValue={d.grain}>{grains.map((g) => <option key={g}>{g}</option>)}</select></label></div>
       <div className="frow"><label className="field">Cantidad<input name="quantity" inputMode="decimal" placeholder="0" defaultValue={d.quantity} /></label><label className="field">En<select name="unit" defaultValue={d.unit}><option value="qq">Quintales</option><option value="t">Toneladas</option></select></label></div>
@@ -28,7 +28,7 @@ export function GrainForm({ action, d, accounts, cur, mode, settled, submit }: {
         ? <p className="notice" style={{ margin: 0 }}>Esta venta ya está cobrada. Si cambiás el monto, la fecha o la cuenta, se corrige también ese ingreso y el saldo queda bien.</p>
         : <label className="simtg"><input type="checkbox" name="collected" /><span>Ya la cobré</span></label>}
       {mode === "new" && <input type="hidden" name="replacePlanned" value="on" />}
-      <p className="sub">1 tonelada = 10 quintales. El impuesto se calcula sobre el total bruto.</p>
+      <p className="sub">1 tonelada = 10 quintales. La cantidad admite hasta 3 decimales en toneladas o 2 en quintales. Si cargaste stock de ese cereal, debe alcanzar para la venta. El impuesto se calcula sobre el total bruto.</p>
       <div><Submit>{submit}</Submit></div>
     </ActionForm>
   );

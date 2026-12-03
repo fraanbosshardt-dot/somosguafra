@@ -71,8 +71,10 @@ export async function AdminSupportInbox({
           </Link>
         </div>
       )}
+      <details className="card adm-inbox-filter-options">
+        <summary>Buscar y filtrar{p.q || p.area || p.mias === "1" || (p.estado && p.estado !== "open" && p.canal !== "bot") ? " · filtros aplicados" : ""}</summary>
       <form
-        className="card adm-inbox-filters"
+        className="adm-inbox-filters"
       >
         <label className="field" style={{ flex: "1 1 220px" }}>
           Buscar
@@ -126,6 +128,7 @@ export async function AdminSupportInbox({
         </label>}
         <div className="adm-form-actions"><button className="btn pri">Filtrar</button></div>
       </form>
+      </details>
       <p className="sub">
         {total} {total === 1 ? "resultado" : "resultados"} · {site ? "Formularios del sitio" : p.canal === "bot" ? "Atención automática: no requieren respuesta del equipo" : "Atención de una persona"}
       </p>

@@ -5,6 +5,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import type { Db } from "./ledger";
 import { UserError } from "./ledger";
 import { publicPlan } from "./public-plan";
+import { checkoutPayment, CHECKOUT_PAYMENTS_IN_FLIGHT } from "./checkout-state";
 import { effectivePlan, paidUntil, planSettings } from "./plans";
 import { queueBillingNotice, drainEmailOutbox } from "./billing-mail";
 
@@ -80,13 +81,14 @@ export async function startCheckout(db: Db, ws: string, payerEmail: string, cycl
   const reservation = await locked(db, ws, async (tx) => {
     const workspace = await tx.workspace.findUniqueOrThrow({ where: { id: ws } });
     if (workspace.billingDisabledAt) throw new UserError("La cuenta está en proceso de baja. No se pueden iniciar nuevos cobros.");
-    if (await tx.invoice.count({ where: { workspaceId: ws, status: { in: ["pending", "in_process", "authorized"] } } })) throw new UserError("Hay un pago pendiente de confirmación. Revisá Mi plan; no se iniciará otra suscripción mientras siga pendiente.");
+    if (await tx.invoice.count({ where: { workspaceId: ws, status: { in: CHECKOUT_PAYMENTS_IN_FLIGHT } } })) throw new UserError("Hay un pago pendiente de confirmación. Revisá Mi plan; no se iniciará otra suscripción mientras siga pendiente.");
     if (await tx.billingAgreement.count({ where: { workspaceId: ws, cancelRequestedAt: { not: null } } })) throw new UserError("Estamos confirmando una cancelación anterior. No se iniciará otra suscripción hasta resolverla.");
     const sub = await tx.subscription.findUnique({ where: { workspaceId: ws } });
     const offer = publicPlan(sub, true);
     if (!offer.canSubscribe && !(cycle === "yearly" && offer.canUpgradeAnnual)) throw new UserError("Ya tenés una suscripción o Pro permanente. Administrá tu plan para evitar otro cobro.");
     const pending = await tx.billingAgreement.findFirst({ where: { workspaceId: ws, status: { in: ["creating", "uncertain", "pending"] } }, orderBy: { createdAt: "desc" } });
     if (pending) {
+      if (await checkoutPayment(tx, ws, pending.providerRef)) throw new UserError("Hay un pago en verificación para esta solicitud. No se reemplazó ni inició otra suscripción; revisá Mi plan.");
       if (pending.status !== "pending") throw new UserError("Estamos verificando una solicitud anterior. No se iniciará otro cobro mientras esté pendiente.");
       const remote = pending.providerRef ? await mp<Preapproval>(`/preapproval/${identifier(pending.providerRef)}`) : null;
       if (!remote || remote.id !== pending.providerRef || remote.external_reference !== `${ws}|${pending.couponCode ?? ""}|${pending.id}`) throw new UserError("La referencia de la solicitud no coincide con este espacio.");
@@ -107,6 +109,15 @@ export async function startCheckout(db: Db, ws: string, payerEmail: string, cycl
     }
     // Nunca adelantar un cobro por perder la prueba o el período ya pagado al cambiar de ciclo.
     const coveredUntil = latest(startDate, sub?.trialEndsAt, sub?.currentPeriodEnd);
+    if (discount) {
+      // Serializar el último cupo entre espacios distintos. Un checkout válido
+      // reserva su lugar hasta confirmarse o cerrarse; uncertain también cuenta.
+      await tx.$queryRaw`SELECT id FROM "Coupon" WHERE code = ${discount.code} FOR UPDATE`;
+      const coupon = await tx.coupon.findUnique({ where: { code: discount.code } });
+      if (!coupon || !coupon.active || coupon.percentOff !== discount.percentOff || (coupon.expiresAt && coupon.expiresAt < new Date())) throw new UserError("El cupón ya no está disponible. Revisá el precio antes de continuar.");
+      const reserved = await tx.billingAgreement.count({ where: { couponCode: coupon.code, couponCounted: false, status: { in: ["creating", "uncertain", "pending", "authorized", "paused"] } } });
+      if (coupon.maxUses != null && coupon.uses + reserved >= coupon.maxUses) throw new UserError("El cupón no tiene cupos disponibles. No se creó otra solicitud de pago.");
+    }
     return tx.billingAgreement.create({ data: { workspaceId: ws, cycle, amount, couponCode: discount?.code, startsAt: coveredUntil && coveredUntil > new Date() ? coveredUntil : null } });
   });
   if ("replacement" in reservation) {
@@ -153,6 +164,7 @@ export async function resumeCheckout(db: Db, ws: string, backUrl?: string) {
     await applyPreapproval(db, pending.providerRef);
     return null;
   }
+  if (await checkoutPayment(db, ws, pending.providerRef)) throw new UserError("Hay un pago en verificación para esta solicitud. Revisá Mi plan antes de volver al checkout.");
   if (!remote.auto_recurring || Number(remote.auto_recurring.transaction_amount) !== Number(pending.amount) || remote.auto_recurring.currency_id !== pending.currency || remote.auto_recurring.frequency !== (pending.cycle === "yearly" ? 12 : 1)) throw new UserError("Las condiciones de Mercado Pago cambiaron. Revisá la solicitud con el equipo antes de continuar.");
   if (backUrl && remote.back_url !== backUrl) await mp(`/preapproval/${identifier(pending.providerRef)}`, { method: "PUT", body: JSON.stringify({ back_url: backUrl }) });
   return checkoutUrl(pending.checkoutUrl);
@@ -166,6 +178,7 @@ export async function discardPendingCheckout(db: Db, ws: string) {
     if (candidate.status !== "pending" || !candidate.providerRef) throw new UserError("La solicitud todavía está en verificación. No se puede descartar hasta conocer su estado.");
     const sub = await tx.subscription.findUnique({ where: { workspaceId: ws } });
     if (sub?.providerRef === candidate.providerRef) throw new UserError("La solicitud ya está vinculada a una suscripción. Revisá su estado desde Tu plan.");
+    if (await checkoutPayment(tx, ws, candidate.providerRef)) throw new UserError("Hay un pago en verificación para esta solicitud. No se descartó ni canceló; revisá Mi plan.");
     const remote = await mp<Preapproval>(`/preapproval/${identifier(candidate.providerRef)}`);
     if (remote.id !== candidate.providerRef || remote.external_reference !== `${ws}|${candidate.couponCode ?? ""}|${candidate.id}`) throw new UserError("La solicitud no coincide con este espacio.");
     if (remote.status !== "pending" && remote.status !== "cancelled") throw new UserError("Mercado Pago ya cambió el estado de la solicitud. Tocá Retomar para actualizarlo; no se canceló ninguna suscripción.");
@@ -298,10 +311,14 @@ async function applyPreapproval(db: Db, id: string, deadline?: number): Promise<
     const recurring = p.auto_recurring;
     if (p.status !== "cancelled" && Number(agreement.amount) > 0 && (!recurring || Number(recurring.transaction_amount) !== Number(agreement.amount) || recurring.currency_id !== agreement.currency || recurring.frequency !== (agreement.cycle === "yearly" ? 12 : 1) || (recurring.frequency_type && recurring.frequency_type !== "months"))) throw new UserError("El importe o ciclo no coincide con lo contratado.");
     if (p.status === "authorized" && agreement.couponCode && !agreement.couponCounted) {
+      await tx.$queryRaw`SELECT id FROM "Coupon" WHERE code = ${agreement.couponCode} FOR UPDATE`;
       const coupon = await tx.coupon.findUnique({ where: { code: agreement.couponCode } });
-      if (!coupon || !coupon.active || (coupon.maxUses != null && coupon.uses >= coupon.maxUses)) throw new UserError("El cupón ya no está disponible. El contrato requiere revisión del equipo.");
-      const claimed = await tx.coupon.updateMany({ where: { id: coupon.id, uses: coupon.uses }, data: { uses: { increment: 1 } } });
-      if (!claimed.count) throw new UserError("El cupón se está usando en otra solicitud. Reintentá en un momento.");
+      // El precio aceptado está fijado en el acuerdo y se validó contra MP.
+      // Pausar/agotar el cupón no debe bloquear el contrato ni un pago recibido.
+      if (coupon) await tx.coupon.update({ where: { id: coupon.id }, data: { uses: { increment: 1 } } });
+      if (!coupon || !coupon.active || (coupon.maxUses != null && coupon.uses >= coupon.maxUses)) {
+        await tx.auditLog.create({ data: { workspaceId: ws, action: "billing.coupon_honored", meta: { reason: "existing-contract", agreementId: agreement.id } } });
+      }
     }
     if (p.status === "authorized" && sub?.providerRef !== id) {
       const old = await tx.billingAgreement.findMany({ where: { workspaceId: ws, providerRef: { not: id }, status: { in: ["authorized", "paused"] } } });

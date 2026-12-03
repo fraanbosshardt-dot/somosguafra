@@ -9,7 +9,7 @@ import { ContactForm } from "./contact-form";
 
 export const metadata: Metadata = {
   title: "Contacto",
-  description: `Escribile al equipo de ${BRAND.name}: soporte, planes y pagos, arrepentimiento, privacidad, reclamos, prensa y alianzas. Te respondemos por correo con un número de trámite.`,
+  description: `Escribile al equipo de ${BRAND.name}: soporte, planes y pagos, arrepentimiento, privacidad, reclamos, prensa y alianzas. Recibís un número de caso y un aviso por correo cuando respondemos.`,
   alternates: { canonical: "/contacto" },
 };
 
@@ -26,7 +26,7 @@ export default async function Contact({ searchParams }: { searchParams: Promise<
           <Breadcrumbs items={[["Inicio", "/"], ["Contacto"]]} />
           <p className="ws-eyebrow">Contacto</p>
           <h1 className="ws-h1">Hablemos. <em>Te respondemos rápido.</em></h1>
-          <p className="ws-lead">Elegí el área y contanos. Te damos un número de trámite en el momento y te respondemos por correo. La atención es 100% en línea.</p>
+          <p className="ws-lead">Elegí el área y contanos. Recibís un número de caso y te avisamos por correo cuando respondemos, para que sigas la conversación en la web. La atención es 100% en línea.</p>
         </div>
       </section>
       <section className="ws-w" style={{ paddingBottom: "clamp(64px,8vw,112px)" }}>

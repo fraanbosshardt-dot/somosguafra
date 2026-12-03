@@ -46,3 +46,20 @@ it("shared users receive no billing management permissions", async () => {
   fixture.session.user.memberships[0].role = "VIEWER";
   expect(await (await GET()).json()).toMatchObject({ owner: false, canSubscribe: false, canUpgradeAnnual: false, canResumeCheckout: false, canCancel: false });
 });
+
+it.each(["pending", "in_process", "authorized", "in_mediation", "approved"])("the landing blocks another checkout while its payment is %s", async status => {
+  fixture.agreement.mockResolvedValue({ status: "pending", cycle: "yearly", providerRef: "pending-annual", checkoutUrl: "https://www.mercadopago.com.ar/fixture", amount: 74990 });
+  fixture.payment.mockResolvedValue({ status });
+  const response = await GET();
+  expect(await response.json()).toMatchObject({ billing: "pending", paymentProcessing: true, canChoosePlan: false, canResumeCheckout: false, canDiscardCheckout: false });
+  expect(fixture.payment.mock.calls.every(([query]) => query.where.workspaceId === "selected")).toBe(true);
+  expect(fixture.payment.mock.calls.some(([query]) => query.where.agreementRef === "pending-annual")).toBe(true);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+});
+
+it("the landing obtains the current contract status independently of older rejected payments", async () => {
+  Object.assign(fixture.session.user.memberships[0].workspace.subscription, { provider: "mercadopago", providerRef: "current", billingCycle: "monthly", trialEndsAt: null, currentPeriodEnd: end() });
+  fixture.agreement.mockResolvedValue({ status: "authorized", cycle: "monthly", providerRef: "current", amount: 7499 });
+  fixture.payment.mockImplementation(async query => ({ status: query.where.agreementRef === "current" ? "approved" : "rejected" }));
+  expect(await (await GET()).json()).toMatchObject({ billing: "active", paymentIssue: false, canUpgradeAnnual: true });
+});

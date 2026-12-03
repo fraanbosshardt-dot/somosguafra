@@ -111,7 +111,7 @@ export async function AdminConversation({
         /></SupportHistory>
         </section><section>{writable && <>
         <h2 className="adm-section-title" id="respuesta">Responder al cliente</h2>
-        <div>{editing&&<p className="notice">{editing.ownerEmail} está preparando una respuesta. La reserva es temporal.</p>}</div>
+        <div>{editing && editing.ownerEmail.toLowerCase() !== admin.email.toLowerCase() && <p className="notice">{editing.ownerEmail} está preparando una respuesta. La reserva es temporal.</p>}</div>
         <SupportComposer key={`composer/${kind}/${id}`} kind={kind as "contact"|"ticket"} id={id} revision={c.updatedAt.toISOString()}
           name={name.split(" ")[0]} code={c.code} area={"area" in c && c.area!=="soporte" ? c.area : /contrase|correo|acceso|sesión/i.test(c.subject)?"acceso":"soporte"} replies={await savedReplies(db)}/>
         </>}

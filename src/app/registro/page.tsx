@@ -1,3 +1,4 @@
+import "@/app/nx.css";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";

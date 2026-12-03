@@ -1,5 +1,6 @@
 // Cupones, exportación de datos y borrado de cuentas (derechos de la Ley 25.326).
 import type { PrismaClient } from "@/generated/prisma/client";
+import { exportPage, exportRows } from "./export-rows";
 
 // ---------- Cupones ----------
 export const normCode = (c: string) => c.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 30);
@@ -18,45 +19,50 @@ export const discounted = (price: number, percentOff: number) => Math.round(pric
 
 // ---------- Exportar datos de una cuenta ----------
 export async function exportAccountData(db: PrismaClient, userId: string) {
-  const user = await db.user.findUniqueOrThrow({
+  return db.$transaction(async tx => {
+  const exportedAt = new Date().toISOString();
+  const user = await tx.user.findUniqueOrThrow({
     where: { id: userId },
     select: { id: true, email: true, name: true, createdAt: true, termsAcceptedAt: true, termsVersion: true, termsChannel: true, emailVerified: true, emailReminders: true, totpEnabledAt: true, lastSeenAt: true, memberships: { select: { workspaceId: true, role: true } } },
   });
   const spaces = [];
   for (const m of user.memberships) {
     const where = { workspaceId: m.workspaceId };
+    const page = (cursor?: string) => exportPage(m.workspaceId, cursor);
     spaces.push({
-      workspace: await db.workspace.findUnique({ where: { id: m.workspaceId } }),
+      workspace: await tx.workspace.findUnique({ where: { id: m.workspaceId } }),
       role: m.role,
       // El invitado puede consultar los datos compartidos, pero no la facturación del dueño.
-      subscription: m.role === "OWNER" ? await db.subscription.findUnique({ where }) : undefined,
-      accounts: await db.account.findMany({ where }),
-      categories: await db.category.findMany({ where }),
-      transactions: await db.transaction.findMany({ where }),
-      obligations: await db.obligation.findMany({ where, include: { payments: true } }),
-      recurringRules: await db.recurringRule.findMany({ where }),
-      debts: await db.debt.findMany({ where, include: { schedule: true } }),
-      creditCards: await db.creditCard.findMany({ where, include: { statements: true, plans: true, cycles: true, subscriptions: true } }),
-      budgets: await db.budget.findMany({ where, include: { lines: true } }),
-      goals: await db.goal.findMany({ where, include: { contributions: true } }),
-      investments: await db.investment.findMany({ where, include: { movements: true, valuations: true } }),
-      assets: await db.asset.findMany({ where, include: { valuations: true } }),
-      grainSales: await db.grainSale.findMany({ where }),
-      manualRates: await db.exchangeRate.findMany({ where }),
-      scenarios: await db.scenario.findMany({ where }),
-      grainStocks: await db.grainStock.findMany({ where }),
-      importBatches: await db.importBatch.findMany({ where }),
-      invoices: m.role === "OWNER" ? await db.invoice.findMany({ where }) : undefined,
+      subscription: m.role === "OWNER" ? await tx.subscription.findUnique({ where }) : undefined,
+      accounts: await exportRows(cursor => tx.account.findMany(page(cursor))),
+      categories: await exportRows(cursor => tx.category.findMany(page(cursor))),
+      transactions: await exportRows(cursor => tx.transaction.findMany(page(cursor))),
+      obligations: await exportRows(cursor => tx.obligation.findMany({ ...page(cursor), include: { payments: true } })),
+      recurringRules: await exportRows(cursor => tx.recurringRule.findMany(page(cursor))),
+      debts: await exportRows(cursor => tx.debt.findMany({ ...page(cursor), include: { schedule: true } })),
+      creditCards: await exportRows(cursor => tx.creditCard.findMany({ ...page(cursor), include: { statements: true, plans: true, cycles: true, subscriptions: true } })),
+      budgets: await exportRows(cursor => tx.budget.findMany({ ...page(cursor), include: { lines: true } })),
+      goals: await exportRows(cursor => tx.goal.findMany({ ...page(cursor), include: { contributions: true } })),
+      investments: await exportRows(cursor => tx.investment.findMany({ ...page(cursor), include: { movements: true, valuations: true } })),
+      assets: await exportRows(cursor => tx.asset.findMany({ ...page(cursor), include: { valuations: true } })),
+      grainSales: await exportRows(cursor => tx.grainSale.findMany(page(cursor))),
+      manualRates: await exportRows(cursor => tx.exchangeRate.findMany(page(cursor))),
+      scenarios: await exportRows(cursor => tx.scenario.findMany(page(cursor))),
+      grainStocks: await exportRows(cursor => tx.grainStock.findMany(page(cursor))),
+      importBatches: await exportRows(cursor => tx.importBatch.findMany(page(cursor))),
+      invoices: m.role === "OWNER" ? await exportRows(cursor => tx.invoice.findMany(page(cursor))) : undefined,
     });
   }
   const publicMessages={where:{internal:false},select:{id:true,role:true,body:true,createdAt:true},orderBy:{createdAt:"asc"}} as const;
   const publicCase={id:true,code:true,userId:true,subject:true,body:true,reply:true,status:true,createdAt:true,updatedAt:true,messages:publicMessages} as const;
-  const tickets = await db.supportTicket.findMany({where:{userId},select:publicCase});
-  const contactMessages = await db.contactMessage.findMany({where:{userId},select:{...publicCase,name:true,email:true,area:true}});
-  const chatRows=await db.chatSession.findMany({where:{userId},select:{code:true,source:true,botResolved:true,createdAt:true,updatedAt:true,messages:publicMessages,contact:{select:{messages:publicMessages}}}});
-  const chats=chatRows.map(({contact,messages,...chat})=>({...chat,messages:[...new Map([...messages,...(contact?.messages??[])].map(m=>[m.id,m])).values()].sort((a,b)=>a.createdAt.getTime()-b.createdAt.getTime()||a.id.localeCompare(b.id))}));
+  const personalPage = (cursor?: string) => ({ where: { userId }, orderBy: { id: "asc" as const }, take: 500, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+  const tickets = await exportRows(cursor => tx.supportTicket.findMany({...personalPage(cursor),select:publicCase}));
+  const contactMessages = await exportRows(cursor => tx.contactMessage.findMany({...personalPage(cursor),select:{...publicCase,name:true,email:true,area:true}}));
+  const chatRows=await exportRows(cursor => tx.chatSession.findMany({...personalPage(cursor),select:{id:true,code:true,source:true,botResolved:true,createdAt:true,updatedAt:true,messages:publicMessages,contact:{select:{messages:publicMessages}}}}));
+  const chats=chatRows.map(({id: _id,contact,messages,...chat})=>({...chat,messages:[...new Map([...messages,...(contact?.messages??[])].map(m=>[m.id,m])).values()].sort((a,b)=>a.createdAt.getTime()-b.createdAt.getTime()||a.id.localeCompare(b.id))}));
 
-  return { version: 4, exportedAt: new Date().toISOString(), user, spaces, supportTickets: tickets, contactMessages, chats };
+  return { version: 4, exportedAt, user, spaces, supportTickets: tickets, contactMessages, chats };
+  }, { isolationLevel: "RepeatableRead", timeout: 60_000 });
 }
 
 // ---------- Borrar una cuenta ----------
@@ -74,6 +80,7 @@ export async function deleteAccount(db: PrismaClient, userId: string) {
   await db.$transaction(async (tx) => {
     for (const ws of solo) {
       const where = { workspaceId: ws };
+      await tx.operationReceipt.deleteMany({ where });
       // Primero lo que depende de otras tablas del mismo espacio, después el resto.
       await tx.transaction.deleteMany({ where });
       await tx.obligation.deleteMany({ where });

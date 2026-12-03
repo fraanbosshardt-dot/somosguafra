@@ -15,7 +15,7 @@ export function ContactForm({ area: initial, email: initialEmail = "", name: ini
       <h2>¡Recibimos tu consulta!</h2>
       <p>Tu número de trámite es</p>
       <span className="ws-code">{state.code}</span>
-      <p>{cancellation || area === "arrepentimiento" ? "Tu solicitud tiene atención prioritaria. El número confirma que la recibimos; te informamos la resolución por separado." : "Te respondemos por correo, normalmente en menos de 48 horas hábiles."} {area === "arrepentimiento" ? "Guardá este número: es la constancia de tu pedido de arrepentimiento." : "Si escribís de nuevo, mencioná este número."}</p>
+      <p>{cancellation || area === "arrepentimiento" ? "Tu solicitud tiene atención prioritaria. El número confirma que la recibimos; te informamos la resolución por separado." : "Respondemos normalmente en menos de 48 horas hábiles."} Te avisamos por correo para que puedas abrir y continuar el mismo caso en la web. {area === "arrepentimiento" ? "Guardá este número: es la constancia de tu pedido de arrepentimiento." : "Si escribís de nuevo, mencioná este número."}</p>
       <Link className="ws-btn" href="/">Volver al inicio</Link>
     </div>
   );
@@ -27,11 +27,18 @@ export function ContactForm({ area: initial, email: initialEmail = "", name: ini
       <h2>{cancellation ? "Dar de baja Pro" : "Escribinos"}</h2>
       {cancellation && <input type="hidden" name="management" value="cancellation" />}
       {cancellation && <p className="sub">El pedido detiene las renovaciones una vez verificada la cuenta. Conservás el acceso ya pagado. No necesitás indicar un motivo ni contratar otro plan.</p>}
-      <fieldset className="ws-areas">
+      <input type="hidden" name="area" value={area} />
+      <label className="ws-field ws-area-picker">¿Sobre qué es tu consulta?
+        <select value={area} onChange={(e) => setArea(e.target.value)}>
+          {AREAS.map((a) => <option key={a.key} value={a.key}>{a.name}</option>)}
+        </select>
+        <small>{sel.desc}</small>
+      </label>
+      <fieldset className="ws-areas ws-area-cards">
         <legend>¿Sobre qué es tu consulta?</legend>
         {AREAS.map((a) => (
           <label key={a.key} className="ws-area">
-            <input type="radio" name="area" value={a.key} checked={area === a.key} onChange={() => setArea(a.key)} />
+            <input type="radio" name="areaChoice" value={a.key} checked={area === a.key} onChange={() => setArea(a.key)} />
             <b>{a.name}</b><span>{a.desc}</span>
           </label>
         ))}

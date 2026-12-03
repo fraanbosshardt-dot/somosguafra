@@ -223,7 +223,10 @@ it("detalle concilia mes económico, subcategorías, reintegros y pendientes; a�
   const pending = await budgetDetail(t.db, s.ws, "2026-11", "ARS", s.cat.id, "previstos", 1, today);
   expect(pending?.pending).toHaveLength(1); expect(pending?.row.committed.toString()).toBe("30000");
   expect(await budgetDetail(t.db, other.ws, "2026-11", "ARS", s.cat.id, "gastos", 1, today)).toBeNull();
-  expect((await budgetDetail(t.db, s.ws, "2026-11", "USD", s.cat.id, "gastos", 1, today))?.expenses).toHaveLength(0);
+  // La moneda solicitada desde el perfil no debe ocultar el gasto histórico ARS.
+  const historical = await budgetDetail(t.db, s.ws, "2026-11", "USD", s.cat.id, "gastos", 1, today);
+  expect(historical?.currency).toBe("ARS");
+  expect(historical?.expenses).toHaveLength(1);
   await reverseTransaction(t.db, s.ws, tx.transactionId!);
   const reversed = await budgetDetail(t.db, s.ws, "2026-11", "ARS", s.cat.id, "gastos", 1, today);
   expect(reversed?.row.spent.toString()).toBe("0"); expect(reversed?.count).toBe(2);

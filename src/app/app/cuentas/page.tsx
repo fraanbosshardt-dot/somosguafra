@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { accountBalances } from "@/server/ledger";
 import { formatMoney, ZERO } from "@/lib/money";
@@ -19,7 +20,7 @@ const GROUPS: [string, string[]][] = [["Efectivo", ["CASH"]], ["Bancos", ["SAVIN
 export const metadata: Metadata = { title: "Cuentas" };
 
 export default async function Accounts({ searchParams }: { searchParams: Promise<{ nueva?: string; limite?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const sp = await searchParams;
   const db = getDb();
   const [accounts, balances] = await Promise.all([db.account.findMany({ where: { workspaceId: workspace.id, type: { not: "CREDIT_CARD" } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }), accountBalances(db, workspace.id, todayIn(workspace.timezone))]);

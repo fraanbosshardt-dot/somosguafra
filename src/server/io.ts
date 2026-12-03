@@ -3,11 +3,14 @@ import { lockWorkspace } from "./workspace-lock";
 import { createHash } from "node:crypto";
 import type { Db } from "./ledger";
 import type { Prisma } from "@/generated/prisma/client";
-import { UserError } from "./ledger";
-import { readXlsx, writeXlsx } from "@/lib/xlsx";
+import { assertMoneyPrecision, UserError } from "./ledger";
+import { readXlsx, writeXlsx, type Cell } from "@/lib/xlsx";
 import { dec, parseAmount, round2, ZERO } from "@/lib/money";
 import { addMonths, fmtDateNum, parseDate, period } from "@/lib/dates";
 import type Decimal from "decimal.js";
+import { csvCell } from "@/lib/csv-cell";
+import { exportRows as backupRows, exportPage } from "./export-rows";
+export { csvCell } from "@/lib/csv-cell";
 
 // ---------- Informes ----------
 
@@ -16,14 +19,14 @@ export async function categoryReport(db: Db, ws: string, currency: string, endPe
   const periods = Array.from({ length: months }, (_, i) => addMonths(endPeriod, i - months + 1));
   const [cats, tx] = await Promise.all([
     db.category.findMany({ where: { workspaceId: ws }, select: { id: true, name: true, parentId: true, kind: true } }),
-    db.transaction.findMany({ where: { workspaceId: ws, currency, type: { in: ["INCOME", "EXPENSE", "DEBT_PAYMENT"] }, economicPeriod: { in: periods }, ...(accountId ? { accountId } : {}) }, select: { amount: true, direction: true, type: true, categoryId: true, economicPeriod: true } }),
+    db.transaction.groupBy({ by: ["economicPeriod", "type", "direction", "categoryId"], where: { workspaceId: ws, currency, type: { in: ["INCOME", "EXPENSE", "DEBT_PAYMENT"] }, economicPeriod: { in: periods }, ...(accountId ? { accountId } : {}) }, _sum: { amount: true } }),
   ]);
   const top = new Map(cats.map((c) => [c.id, c.parentId ? cats.find((p) => p.id === c.parentId)?.name ?? c.name : c.name]));
   const grid = new Map<string, Map<string, Decimal>>();
   const totals = periods.map(() => ({ income: ZERO, expense: ZERO }));
   for (const t of tx) {
     const i = periods.indexOf(t.economicPeriod);
-    const v = dec(t.amount);
+    const v = dec(t._sum.amount ?? 0);
     if (t.type === "INCOME") { totals[i].income = t.direction === "IN" ? totals[i].income.plus(v) : totals[i].income.minus(v); continue; }
     const signed = t.direction === "OUT" ? v : v.neg();
     totals[i].expense = totals[i].expense.plus(signed);
@@ -39,29 +42,41 @@ export async function categoryReport(db: Db, ws: string, currency: string, endPe
 // ---------- Exportar ----------
 
 // Un texto que empieza con =, +, @ o - (sin ser un número) Excel lo ejecuta como fórmula: se le antepone un apóstrofo.
-export const csvCell = (v: unknown) => {
-  const s = String(v ?? "");
-  const safe = /^[=+@\t\r]/.test(s) || /^-(?![\d.,]+$)/.test(s) ? `'${s}` : s;
-  return `"${safe.replace(/"/g, '""')}"`;
-};
 
 const MOVE_HEAD = ["Fecha", "Concepto", "Tipo", "Corresponde a", "Cuenta", "Categoría", "Moneda", "Importe"];
 const TYPE_ES: Record<string, string> = { INCOME: "Ingreso", EXPENSE: "Gasto", TRANSFER: "Transferencia", ADJUSTMENT: "Corrección de saldo", DEBT_PAYMENT: "Cuota de deuda", CARD_PAYMENT: "Pago de tarjeta", INVESTMENT: "Inversión", DEBT_DISBURSEMENT: "Préstamo recibido" };
 export type MovementExportFilter = { from: string; to: string; currency: string; accountId?: string };
-async function movementList(db: Db, ws: string, filter?: MovementExportFilter) {
-  return db.transaction.findMany({ where: { workspaceId: ws, ...(filter ? { economicPeriod: { gte: filter.from, lte: filter.to }, currency: filter.currency, ...(filter.accountId ? { accountId: filter.accountId } : {}) } : {}) }, include: { account: true, category: true }, orderBy: { effectiveDate: "asc" } });
+async function* movementRows(db: Prisma.TransactionClient, ws: string, filter?: MovementExportFilter) {
+  let cursor: string | undefined;
+  for (;;) {
+    const rows = await db.transaction.findMany({
+      where: { workspaceId: ws, ...(filter ? { economicPeriod: { gte: filter.from, lte: filter.to }, currency: filter.currency, ...(filter.accountId ? { accountId: filter.accountId } : {}) } : {}) },
+      select: { id: true, effectiveDate: true, description: true, type: true, economicPeriod: true, currency: true, amount: true, direction: true, account: { select: { name: true } }, category: { select: { name: true } } },
+      orderBy: [{ effectiveDate: "asc" }, { id: "asc" }], take: 500,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const row of rows) yield row;
+    if (rows.length < 500) return;
+    cursor = rows[rows.length - 1].id;
+  }
 }
 
 export async function exportMovementsCsv(db: Db, ws: string) {
-  const tx = await movementList(db, ws);
-  const lines = tx.map((t) => [fmtDateNum(t.effectiveDate), t.description, t.type, t.economicPeriod, t.account.name, t.category?.name ?? "", t.currency, (t.direction === "IN" ? "" : "-") + dec(t.amount).toFixed(2).replace(".", ",")].map(csvCell).join(";"));
+  const lines = await db.$transaction(async tx => {
+    const out: string[] = [];
+    for await (const t of movementRows(tx, ws)) out.push([fmtDateNum(t.effectiveDate), t.description, t.type, t.economicPeriod, t.account.name, t.category?.name ?? "", t.currency, (t.direction === "IN" ? "" : "-") + dec(t.amount).toFixed(2).replace(".", ",")].map(csvCell).join(";"));
+    return out;
+  }, { isolationLevel: "RepeatableRead", timeout: 60_000 });
   return "﻿" + [MOVE_HEAD.map(csvCell).join(";"), ...lines].join("\r\n");
 }
 
 // Excel de verdad (.xlsx): fechas como fecha y montos como número, listos para sumar o filtrar.
 export async function exportMovementsXlsx(db: Db, ws: string, filter?: MovementExportFilter) {
-  const tx = await movementList(db, ws, filter);
-  const rows = tx.map((t) => [t.effectiveDate, t.description, TYPE_ES[t.type] ?? t.type, t.economicPeriod, t.account.name, t.category?.name ?? "", t.currency, (t.direction === "IN" ? 1 : -1) * Number(t.amount)]);
+  const rows = await db.$transaction(async tx => {
+    const out: Cell[][] = [];
+    for await (const t of movementRows(tx, ws, filter)) out.push([t.effectiveDate, t.description, TYPE_ES[t.type] ?? t.type, t.economicPeriod, t.account.name, t.category?.name ?? "", t.currency, (t.direction === "IN" ? 1 : -1) * Number(t.amount)]);
+    return out;
+  }, { isolationLevel: "RepeatableRead", timeout: 60_000 });
   return writeXlsx("Movimientos", MOVE_HEAD, rows);
 }
 
@@ -92,39 +107,40 @@ export function ofxToCsv(text: string) {
   return toCsv(rows);
 }
 
-export async function exportBackup(db: Db, ws: string) {
-  const [workspace, accounts, categories, transactions, obligations, rules, debts, cards, budgets, goals, investments, assets, grain, scenarios, grainStocks, manualRates, imports, subscription, invoices] = await Promise.all([
-    db.workspace.findUnique({ where: { id: ws } }),
-    db.account.findMany({ where: { workspaceId: ws } }),
-    db.category.findMany({ where: { workspaceId: ws } }),
-    db.transaction.findMany({ where: { workspaceId: ws } }),
-    db.obligation.findMany({ where: { workspaceId: ws } }),
-    db.recurringRule.findMany({ where: { workspaceId: ws } }),
-    db.debt.findMany({ where: { workspaceId: ws }, include: { schedule: true } }),
-    db.creditCard.findMany({ where: { workspaceId: ws }, include: { statements: true, plans: true, cycles: true, subscriptions: true } }),
-    db.budget.findMany({ where: { workspaceId: ws }, include: { lines: true } }),
-    db.goal.findMany({ where: { workspaceId: ws }, include: { contributions: true } }),
-    db.investment.findMany({ where: { workspaceId: ws }, include: { movements: true, valuations: true } }),
-    db.asset.findMany({ where: { workspaceId: ws }, include: { valuations: true } }),
-    db.grainSale.findMany({ where: { workspaceId: ws } }),
-    db.scenario.findMany({ where: { workspaceId: ws } }),
-    db.grainStock.findMany({ where: { workspaceId: ws } }),
-    db.exchangeRate.findMany({ where: { workspaceId: ws } }),
-    db.importBatch.findMany({ where: { workspaceId: ws } }),
-    db.subscription.findUnique({ where: { workspaceId: ws } }),
-    db.invoice.findMany({ where: { workspaceId: ws } }),
-  ]);
-  return JSON.stringify({ app: "somosguafra", version: 2, exportedAt: new Date().toISOString(), workspace, accounts, categories, transactions, obligations, rules, debts, cards, budgets, goals, investments, assets, grain, scenarios, grainStocks, manualRates, imports, subscription, invoices }, null, 2);
+export async function exportBackup(db: Db, ws: string, includeBilling = false) {
+  // Una instantánea para todos los módulos, aun si otra sesión los edita.
+  // Se acotan las consultas principales; el JSON final y las relaciones de
+  // cada entidad siguen en memoria. No es un backup operativo de la base.
+  return db.$transaction(async tx => {
+    const exportedAt = new Date().toISOString();
+    const page = (cursor?: string) => exportPage(ws, cursor);
+    const workspace = await tx.workspace.findUnique({ where: { id: ws } });
+    const accounts = await backupRows(cursor => tx.account.findMany(page(cursor)));
+    const categories = await backupRows(cursor => tx.category.findMany(page(cursor)));
+    const transactions = await backupRows(cursor => tx.transaction.findMany(page(cursor)));
+    const obligations = await backupRows(cursor => tx.obligation.findMany(page(cursor)));
+    const rules = await backupRows(cursor => tx.recurringRule.findMany(page(cursor)));
+    const debts = await backupRows(cursor => tx.debt.findMany({ ...page(cursor), include: { schedule: true } }));
+    const cards = await backupRows(cursor => tx.creditCard.findMany({ ...page(cursor), include: { statements: true, plans: true, cycles: true, subscriptions: true } }));
+    const budgets = await backupRows(cursor => tx.budget.findMany({ ...page(cursor), include: { lines: true } }));
+    const goals = await backupRows(cursor => tx.goal.findMany({ ...page(cursor), include: { contributions: true } }));
+    const investments = await backupRows(cursor => tx.investment.findMany({ ...page(cursor), include: { movements: true, valuations: true } }));
+    const assets = await backupRows(cursor => tx.asset.findMany({ ...page(cursor), include: { valuations: true } }));
+    const grain = await backupRows(cursor => tx.grainSale.findMany(page(cursor)));
+    const scenarios = await backupRows(cursor => tx.scenario.findMany(page(cursor)));
+    const grainStocks = await backupRows(cursor => tx.grainStock.findMany(page(cursor)));
+    const manualRates = await backupRows(cursor => tx.exchangeRate.findMany(page(cursor)));
+    const imports = await backupRows(cursor => tx.importBatch.findMany(page(cursor)));
+    // La membresía de la ruta decide este permiso, nunca un parámetro del navegador.
+    const subscription = includeBilling ? await tx.subscription.findUnique({ where: { workspaceId: ws } }) : null;
+    const invoices = includeBilling ? await backupRows(cursor => tx.invoice.findMany(page(cursor))) : [];
+    return JSON.stringify({ app: "somosguafra", version: 2, exportedAt, workspace, accounts, categories, transactions, obligations, rules, debts, cards, budgets, goals, investments, assets, grain, scenarios, grainStocks, manualRates, imports, subscription, invoices }, null, 2);
+  }, { isolationLevel: "RepeatableRead", timeout: 60_000 });
 }
 
 // ---------- Importar CSV ----------
 
-export function parseCsv(text: string): { headers: string[]; rows: string[][] } {
-  const clean = text.replace(/^﻿/, "").replace(/\r/g, "");
-  // Si la primera línea es un título sin separadores (pasa con los bancos), se mira la primera que tenga alguno.
-  const lines = clean.split("\n").filter((l) => l.trim());
-  const first = lines.find((l) => /[;\t,]/.test(l)) ?? lines[0] ?? "";
-  const delim = [";", "\t", ","].map((d) => [d, first.split(d).length] as const).sort((a, b) => b[1] - a[1])[0][0];
+function csvRows(clean: string, delim: string, limit = Infinity): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = "", q = false;
   for (let i = 0; i < clean.length; i++) {
@@ -135,13 +151,25 @@ export function parseCsv(text: string): { headers: string[]; rows: string[][] } 
       else cell += ch;
     } else if (ch === '"') q = true;
     else if (ch === delim) { row.push(cell.trim()); cell = ""; }
-    else if (ch === "\n") { row.push(cell.trim()); if (row.some((c) => c)) rows.push(row); row = []; cell = ""; }
+    else if (ch === "\n") { row.push(cell.trim()); if (row.some((c) => c)) rows.push(row); if (rows.length >= limit) return rows; row = []; cell = ""; }
     else cell += ch;
   }
   row.push(cell.trim());
   if (row.some((c) => c)) rows.push(row);
+  return rows;
+}
+
+export function parseCsv(text: string): { headers: string[]; rows: string[][] } {
+  const clean = text.replace(/^﻿/, "").replace(/\r/g, "");
   // Muchos bancos ponen antes un título (banco, cuenta, período): el encabezado es la primera fila con fecha e importe.
   const isHeader = (r: string[]) => { const k = r.map(guessColumn); return k.includes("fecha") && k.some((x) => x === "importe" || x === "credito" || x === "debito"); };
+  const candidates = [";", "\t", ","];
+  // Sólo se inspeccionan quince registros por candidato; las comillas y saltos
+  // dentro de un campo no cuentan como separadores ni registros nuevos.
+  const detected = candidates.find(d => csvRows(clean, d, 15).some(isHeader));
+  const first = clean.split("\n").find(l => /[;\t,]/.test(l)) ?? "";
+  const delim = detected ?? candidates.map(d => [d, first.split(d).length] as const).sort((a, b) => b[1] - a[1])[0][0];
+  const rows = csvRows(clean, delim);
   const h = Math.max(0, rows.slice(0, 15).findIndex(isHeader));
   return { headers: rows[h] ?? [], rows: rows.slice(h + 1) };
 }
@@ -168,7 +196,9 @@ export function autoMap(text: string): Record<number, ColumnKind> {
 
 export type ImportPreview = { ok: { date: Date; description: string; amount: Decimal; category: string; key: string; repeatedInFile?: boolean }[]; errors: { line: number; reason: string }[]; duplicates: number };
 
-export async function previewImport(db: Pick<Db, "transaction">, ws: string, accountId: string, text: string, map: Record<number, string>): Promise<ImportPreview> {
+export async function previewImport(db: Pick<Db, "transaction" | "account">, ws: string, accountId: string, text: string, map: Record<number, string>): Promise<ImportPreview> {
+  const account = await db.account.findFirst({ where: { id: accountId, workspaceId: ws, active: true, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, select: { currency: true } });
+  if (!account) throw new UserError("Elegí una cuenta activa de dinero de este espacio.");
   const { rows } = parseCsv(text);
   if(rows.length>2000) throw new UserError("Revisá hasta 2.000 movimientos por archivo. Dividí el extracto en archivos más chicos.");
   const col = (k: string) => Number(Object.entries(map).find(([, v]) => v === k)?.[0] ?? -1);
@@ -184,6 +214,8 @@ export async function previewImport(db: Pick<Db, "transaction">, ws: string, acc
     if (!date) return errors.push({ line: i + 2, reason: "Fecha inválida (dd/mm/aaaa)" });
     if (amount?.isZero()) return; // filas sin movimiento (saldo inicial, totales)
     if (!amount) return errors.push({ line: i + 2, reason: "Importe inválido" });
+    try { assertMoneyPrecision(amount, account.currency); }
+    catch (e) { if (!(e instanceof UserError)) throw e; return errors.push({ line: i + 2, reason: e.message }); }
     const description = (cc >= 0 ? r[cc] : "") || "Movimiento importado";
     const key = "imp:" + createHash("sha256").update(`${accountId}|${date.toISOString()}|${amount.toFixed(2)}|${description}`).digest("hex").slice(0, 32);
     const occurrence=(occurrences.get(key)??0)+1;occurrences.set(key,occurrence);
@@ -214,6 +246,7 @@ export async function applyImport(db: Db, ws: string, accountId: string, fileNam
     const cats = await tx.category.findMany({ where: { workspaceId: ws, archived: false } });
     const batch = await tx.importBatch.create({ data: { workspaceId: ws, source: "csv", fileName, rows: 0 } });
     const data: Prisma.TransactionCreateManyInput[] = checked.ok.map(r => {
+      assertMoneyPrecision(r.amount, account.currency);
       const kind = r.amount.gt(0) ? "INCOME" : "EXPENSE";
       const cat = cats.find(c => c.kind === kind && c.name.toLowerCase() === r.category.toLowerCase());
       const description=r.description.trim();

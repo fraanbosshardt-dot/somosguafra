@@ -1,7 +1,7 @@
 import { InformationAlerts } from "@/components/information-alerts";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { insights } from "@/server/insights";
 import { todayIn } from "@/lib/dates";
@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Alertas y consejos" };
 const LABEL = { urgent: ["Urgente", "r"], warn: ["Atención", "a"], info: ["Consejo", "b"], good: ["Bien", "g"] } as const;
 
 export default async function Alerts() {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const list = await insights(getDb(), workspace.id, workspace.baseCurrency, todayIn(workspace.timezone));
   return (
     <>

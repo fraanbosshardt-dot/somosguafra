@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { investmentsOverview, latestRates } from "@/server/wealth";
 import { ensureFreshRates } from "@/server/fx";
@@ -31,7 +31,7 @@ function DeleteInv({ id, name }: { id: string; name: string }) {
 }
 
 export default async function Investments({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const sp = await searchParams;
   const db = getDb();
   const cur = workspace.baseCurrency;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { remaining } from "@/server/ledger";
 import { ZERO, formatMoney } from "@/lib/money";
@@ -13,7 +13,7 @@ import { projectedAction } from "@/app/actions/modules";
 export const metadata: Metadata = { title: "Calendario" };
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ mes?: string; dia?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const today = todayIn(workspace.timezone);
   const sp = await searchParams;
   const p = validPeriod(sp.mes) ? sp.mes! : period(today);

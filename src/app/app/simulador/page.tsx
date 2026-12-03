@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { canAfford, forecast } from "@/server/forecast";
 import { formatMoney, parseAmount, ZERO } from "@/lib/money";
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "Simulador" };
 type SP = Record<string, string | undefined>;
 
 export default async function Simulator({ searchParams }: { searchParams: Promise<SP> }) {
-  const { workspace, plan, user } = await requireWorkspace();
+  const { workspace, plan, user } = await requireAppContext();
   const raw = await searchParams;
   const unlocked = raw.sim ? openSimulation(raw.sim, user.id, workspace.id) : null;
   const sp: SP = { tab: raw.tab, preset: raw.preset, esc: raw.esc, lleno: raw.lleno, ...(unlocked ?? {}) };

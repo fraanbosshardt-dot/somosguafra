@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { assetsOverview, netWorth } from "@/server/wealth";
 import { ensureFreshRates } from "@/server/fx";
@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Patrimonio neto" };
 const GROUPS = ["Dinero", "Inversiones", "Bienes", "Tarjetas", "Deudas"] as const;
 
 export default async function NetWorth({ searchParams }: { searchParams: Promise<{ en?: string; borrado?: string }> }) {
-  const { workspace, modules } = await requireWorkspace();
+  const { workspace, modules } = await requireAppContext();
   const db = getDb();
   const cur = workspace.baseCurrency;
   await ensureFreshRates(db);

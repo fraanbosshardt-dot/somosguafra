@@ -13,7 +13,7 @@ img{max-width:100%}
   --bg:#FFFFFF; --surface:#FFFFFF; --surface-2:#F1F3F4; --canvas:#F6F8FC; --line:#E0E2E6; --line-2:#C4C7C5;
   --fg:#1F1F1F; --muted:#5F6368; --faint:#80868B;
   --ink:#16493A; --ink-h:#0F3A2D; --on-ink:#FFFFFF; --ink-soft:#DDEEE3; --ink-txt:#0F3A2D;
-  --green:#1E8E3E; --green-soft:#E6F4EA; --red:#C5221F; --red-soft:#FCE8E6; --amber:#A35200; --amber-soft:#FEF0D8;
+  --green:#1E8E3E; --green-soft:#E6F4EA; --red:#C5221F; --on-red:#fff; --red-soft:#FCE8E6; --amber:#A35200; --amber-soft:#FEF0D8;
   --blue:#16493A; --blue-soft:#DDEEE3; --slate:#5F6368; --slate-soft:#F1F3F4;
   --c1:#16493A; --c2:#5F6368; --c3:#80868B; --c4:#9AA0A6; --c5:#BDC1C6; --c6:#7A8CA8; --c7:#DADCE0;
   --shadow:0 1px 2px rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15);
@@ -26,7 +26,7 @@ img{max-width:100%}
   --bg:#1B1C1F; --surface:#1B1C1F; --surface-2:#2A2B2F; --canvas:#131416; --line:#3A3C40; --line-2:#5A5D61;
   --fg:#E3E3E3; --muted:#C4C7C5; --faint:#9AA0A6;
   --ink:#8EC4A0; --ink-h:#A9D5B7; --on-ink:#0E2E24; --ink-soft:#24392F; --ink-txt:#CFE8D6;
-  --green:#6DD58C; --green-soft:#1E3524; --red:#F2B8B5; --red-soft:#4A2422; --amber:#FDD663; --amber-soft:#3F3413;
+  --green:#6DD58C; --green-soft:#1E3524; --red:#F2B8B5; --on-red:#3F0D0C; --red-soft:#4A2422; --amber:#FDD663; --amber-soft:#3F3413;
   --blue:#8EC4A0; --blue-soft:#24392F; --slate:#C4C7C5; --slate-soft:#2A2B2F;
   --c1:#8EC4A0; --c2:#C4C7C5; --c3:#9AA0A6; --c4:#80868B; --c5:#5F6368; --c6:#7A8CA8; --c7:#3A3C40;
   --shadow:0 1px 2px rgba(0,0,0,.5),0 1px 3px 1px rgba(0,0,0,.3); --shadow-l:0 1px 3px rgba(0,0,0,.5),0 4px 8px 3px rgba(0,0,0,.35); color-scheme:dark;}}
@@ -34,7 +34,7 @@ img{max-width:100%}
   --bg:#1B1C1F; --surface:#1B1C1F; --surface-2:#2A2B2F; --canvas:#131416; --line:#3A3C40; --line-2:#5A5D61;
   --fg:#E3E3E3; --muted:#C4C7C5; --faint:#9AA0A6;
   --ink:#8EC4A0; --ink-h:#A9D5B7; --on-ink:#0E2E24; --ink-soft:#24392F; --ink-txt:#CFE8D6;
-  --green:#6DD58C; --green-soft:#1E3524; --red:#F2B8B5; --red-soft:#4A2422; --amber:#FDD663; --amber-soft:#3F3413;
+  --green:#6DD58C; --green-soft:#1E3524; --red:#F2B8B5; --on-red:#3F0D0C; --red-soft:#4A2422; --amber:#FDD663; --amber-soft:#3F3413;
   --blue:#8EC4A0; --blue-soft:#24392F; --slate:#C4C7C5; --slate-soft:#2A2B2F;
   --c1:#8EC4A0; --c2:#C4C7C5; --c3:#9AA0A6; --c4:#80868B; --c5:#5F6368; --c6:#7A8CA8; --c7:#3A3C40;
   --shadow:0 1px 2px rgba(0,0,0,.5),0 1px 3px 1px rgba(0,0,0,.3); --shadow-l:0 1px 3px rgba(0,0,0,.5),0 4px 8px 3px rgba(0,0,0,.35); color-scheme:dark;}
@@ -665,7 +665,7 @@ details.more summary:hover{color:var(--ink-h)}
 .adm-hint{display:block;color:var(--muted);font-size:12.5px;margin:2px 0 0}
 .adm-danger{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px}
 .adm-danger summary{cursor:pointer;font-size:14px;color:var(--red)}
-.btn.danger{background:var(--red);color:#fff;border-color:transparent}
+.btn.danger{background:var(--red);color:var(--on-red);border-color:transparent}
 .notice.b{background:var(--ink-soft);border-color:transparent;color:var(--ink-txt)}
 .app-ann{margin-bottom:4px} .app-ann svg{flex:none;margin-top:1px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
@@ -1460,3 +1460,13 @@ input[list]{appearance:none;-webkit-appearance:none}
 @media(max-width:640px){.movements-toolbar{padding:16px}.movements-filter-form{grid-template-columns:minmax(0,1fr) auto;gap:14px}.movements-filter-form .movements-search-field{grid-column:1/-1}.movements-filter-row .month-navigation{width:100%;max-width:none}.setup-pending li{grid-template-columns:26px minmax(0,1fr);gap:8px 10px}.setup-pending li>.btn{grid-column:2;justify-self:start}.setup-guide-footer{gap:8px}}
 .communication-form{display:flex;flex-direction:column;gap:16px}
 .settings-content .grid.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+
+/* Los nombres completos de ambos meses deben seguir siendo legibles. */
+@media(max-width:520px){
+  .cmp-pick{display:grid;grid-template-columns:minmax(0,1fr);width:100%;gap:8px}
+  .cmp-pick select{width:100%;max-width:100%;min-width:0}
+  .cmp-pick>span{text-align:center}
+}
+
+/* Reservar el encabezado de cada cuenta para el tirador, también con padding móvil. */
+.sort-cell>.card>.chead{padding-right:40px}

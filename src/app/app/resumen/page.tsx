@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { categoryReport } from "@/server/io";
 import { formatMoney } from "@/lib/money";
@@ -7,7 +7,7 @@ import { validPeriod, period, todayIn, fmtPeriod } from "@/lib/dates";
 import { PageHead, Stat } from "@/components/page";
 export const metadata = { title: "Resumen del mes" };
 export default async function MonthlySummary({ searchParams }: { searchParams: Promise<{ mes?: string; moneda?: string }> }) {
-  const { workspace } = await requireWorkspace(), sp = await searchParams, db = getDb();
+  const { workspace } = await requireAppContext(), sp = await searchParams, db = getDb();
   const month = validPeriod(sp.mes) ? sp.mes! : period(todayIn(workspace.timezone));
   const accounts = await db.account.findMany({ where: { workspaceId: workspace.id }, select: { currency: true }, distinct: ["currency"] });
   const currencies = [...new Set([workspace.baseCurrency, ...accounts.map(a => a.currency)])];

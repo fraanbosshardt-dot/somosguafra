@@ -59,9 +59,18 @@ export const CHAT_TOPICS = [
     ],
     area: "pagos",
     answer:
-      "Abrir o cerrar el checkout no confirma un pago. Si ya hay una solicitud pendiente, retomá la misma desde Mi plan para evitar otro intento. La confirmación depende de Mercado Pago, no de volver al sitio. Si pagaste y no aparece el acceso, pedí atención del equipo.",
+      "Abrir o cerrar el checkout no confirma un pago. Si hay una solicitud sin completar, retomá la misma desde Mi plan para evitar otro intento. Si aparece un pago en verificación, esperá: no vuelvas a pagar ni descartes la solicitud. Que pase un día no confirma un cobro ni cancela tu acceso. La confirmación depende de Mercado Pago, no de volver al sitio. Si pagaste y no aparece el acceso, pedí atención del equipo.",
     link: "/app/configuracion?tab=plan",
     linkLabel: "Revisar solicitud",
+  },
+  {
+    id: "payment-history",
+    title: "Historial de pagos y contratos anteriores",
+    words: ["historial de pagos", "pago anterior", "contrato anterior", "rechazo anterior"],
+    area: "pagos",
+    answer: "Mi plan conserva el historial de pagos. Un rechazo de otro contrato no marca tu suscripción actual como fallida. Si se rechaza una renovación del contrato vigente, revisá el medio de pago sin contratar otra suscripción. Si hay un pago en verificación, esperá su resultado o pedí atención del equipo.",
+    link: "/app/configuracion?tab=plan",
+    linkLabel: "Ver Mi plan",
   },
   {
     id: "cancel",
@@ -139,7 +148,7 @@ export const CHAT_TOPICS = [
     ],
     area: "soporte",
     answer:
-      "Las opciones están en Configuración → Importar y exportar. El respaldo de tu espacio se descarga desde Configuración → Tus datos. Guardá una copia antes de cambios importantes. No hace falta pegar archivos financieros en este chat para pedir ayuda.",
+      "Las opciones están en Configuración → Importar y exportar. Las copias JSON se descargan desde Configuración → Tus datos: guardalas de forma segura porque contienen información financiera. No se importan automáticamente ni reemplazan el respaldo operativo de la plataforma. No hace falta pegar archivos financieros en este chat para pedir ayuda.",
     link: "/app/importar",
     linkLabel: "Importar y exportar",
   },
@@ -193,7 +202,7 @@ export const CHAT_TOPICS = [
     words: ["presupuesto", "limites de gasto", "categoria de gasto"],
     area: "soporte",
     answer:
-      "En Presupuestos elegí el mes y un límite por categoría. El margen es el límite menos lo gastado, pendiente y programado; no es tu saldo bancario. «Ver gastos» y «Ver previstos» explican los importes. Con «Contar el margen en mi flujo de caja» se estima lo restante al final de ese mes, sin crear gastos ni pagos. Para repetirlo otro mes, copiá el presupuesto.",
+      "En Presupuestos elegí el mes y un límite por categoría. El margen es el límite menos lo gastado, pendiente y programado; no es tu saldo bancario. «Ver gastos» y «Ver previstos» explican los importes. Al activar «Contar el margen en mi flujo de caja» y guardar, lo restante se incluye como gasto futuro estimado al final de ese mes, sin cambiar tu saldo actual ni crear movimientos o pagos. Si está desactivada, solo controlás el límite y no agregás esa estimación al flujo. Registrá cada compra real en Movimientos; no cargues además el límite completo como gasto recurrente. Para repetirlo otro mes, copiá el presupuesto.",
     link: "/app/presupuestos",
     linkLabel: "Ver Presupuestos",
   },
@@ -240,6 +249,15 @@ export const CHAT_TOPICS = [
       "En Inversiones y patrimonio podés registrar lo invertido y sus movimientos. Lo invertido se muestra separado del dinero disponible para gastar hoy. Revisá los precios y las fechas de valuación; los datos de la app no son una recomendación de compra o venta.",
     link: "/app/patrimonio",
     linkLabel: "Ver Inversiones y patrimonio",
+  },
+  {
+    id: "grain-stock",
+    title: "Stock de cereal y cantidades",
+    words: ["stock de cereal", "cereal sin vender", "stock insuficiente", "cantidad de cereal"],
+    area: "soporte",
+    answer: "Cargar stock es opcional. Si lo registraste en Cereal sin vender, las ventas lo descuentan y no pueden superar lo disponible. Actualizá el stock si el registro está incompleto. La cantidad admite hasta 3 decimales en toneladas o 2 en quintales: no se guarda redondeada. Si la validación falla, no se guarda ni la venta ni su cobro.",
+    link: "/app/cereal",
+    linkLabel: "Revisar cereal y stock",
   },
   {
     id: "agro",

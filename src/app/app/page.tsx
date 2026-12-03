@@ -3,7 +3,8 @@ import { spendableUntil } from "@/server/spendable";
 import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
 import { dashboard, openObligations } from "@/server/ledger";
@@ -25,7 +26,7 @@ const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ listo?: string; solomirar?: string; compartido?: string; pago?: string }> }) {
   const { listo, solomirar, compartido, pago } = await searchParams;
-  const { workspace, user, modules, plan } = await requireWorkspace();
+  const { workspace, user, modules, plan } = await requireAppContext();
   const paymentNotice = pago === "recibido" ? <BillingReturnNotice workspaceId={workspace.id} /> : null;
   const grainOn = !!modules.cereal && (await canUse(plan, "cereal"));
   const db = getDb();

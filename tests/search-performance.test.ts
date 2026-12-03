@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const mocks = vi.hoisted(() => ({ search: vi.fn(), db: Object.fromEntries(["transaction", "obligation", "account", "category", "recurringRule", "debt", "grainSale"].map(key => [key, { findMany: vi.fn() }])) }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ getDb: () => mocks.db }));
-vi.mock("@/lib/auth/session", () => ({ requireWorkspace: async () => ({ workspace: { id: "workspace-demo", baseCurrency: "ARS" } }) }));
+vi.mock("@/lib/auth/app-context", () => ({ requireAppContext: async () => ({ workspace: { id: "workspace-demo", baseCurrency: "ARS" } }) }));
 vi.mock("@/server/search", () => ({ searchIds: mocks.search }));
 vi.mock("@/components/page", () => ({ PageHead: () => null }));
 import Search from "@/app/app/buscar/page";

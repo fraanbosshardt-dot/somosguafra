@@ -9,5 +9,5 @@ if (process.argv[2] !== "--empty-local" || !process.argv[3]) throw Error("Uso: n
 const snapshot = decryptBackup(readFileSync(process.argv[3], "utf8"), process.env.BACKUP_ENCRYPTION_KEY);
 const client = new pg.Client({ connectionString: process.env.RESTORE_DATABASE_URL });
 await client.connect();
-try { const result = await restoreSnapshot(client, snapshot); console.log(`Restauración local verificada: ${result.tables} tablas, ${result.rows} filas.`); }
+try { const result = await restoreSnapshot(client, snapshot, { legacyTimezone: process.env.RESTORE_LEGACY_TIMEZONE }); console.log(`Restauración local verificada: ${result.tables} tablas, ${result.rows} filas.`); }
 finally { await client.end(); }

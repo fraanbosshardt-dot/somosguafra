@@ -9,10 +9,18 @@ const Pending = createContext(false);
 
 // Formulario que muestra el error o la confirmación que devuelve la acción del servidor.
 // Se envía con onSubmit (y no con action=) para que, si hay un error, no se borre lo escrito.
-export function ActionForm({ action, children, className, style, id, resetOnOk = false }: { action: Action; children: ReactNode; className?: string; style?: React.CSSProperties; id?: string; resetOnOk?: boolean }) {
+export function ActionForm({ action, children, className, style, id, resetOnOk = false, idempotent = false }: { action: Action; children: ReactNode; className?: string; style?: React.CSSProperties; id?: string; resetOnOk?: boolean; idempotent?: boolean }) {
   const [state, run, pending] = useActionState(action, null);
   // Después de guardar bien, el formulario queda limpio para cargar otro.
   const ref = useRef<HTMLFormElement>(null);
+  const submitting = useRef(false);
+  const operation = useRef<{ key: string; signature: string; completed: boolean } | null>(null);
+  useEffect(() => {
+    if (!pending) {
+      submitting.current = false;
+      if (state?.ok && operation.current) operation.current.completed = true;
+    }
+  }, [pending, state]);
   useEffect(() => { if (resetOnOk && state?.ok) ref.current?.reset(); }, [state, resetOnOk]);
   // El error se oculta apenas la persona empieza a corregir; vuelve a aparecer si el próximo envío falla.
   const [edited, setEdited] = useState(false);
@@ -28,9 +36,18 @@ export function ActionForm({ action, children, className, style, id, resetOnOk =
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
+        if (idempotent && submitting.current) return;
         setEdited(false);
         // Incluye el botón que se tocó (name/value), así un formulario puede tener dos acciones.
         const fd = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        if (idempotent) {
+          const signature = JSON.stringify([...fd.entries()].sort(([a], [b]) => a.localeCompare(b)));
+          if (!operation.current || operation.current.completed || operation.current.signature !== signature) {
+            operation.current = { key: crypto.randomUUID(), signature, completed: false };
+          }
+          fd.set("operationKey", operation.current.key);
+          submitting.current = true;
+        }
         startTransition(() => run(fd));
       }}
     >

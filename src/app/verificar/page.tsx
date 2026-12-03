@@ -1,3 +1,4 @@
+import "@/app/nx.css";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/brand";

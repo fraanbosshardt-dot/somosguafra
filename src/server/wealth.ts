@@ -2,7 +2,8 @@ import { lockWorkspace } from "./workspace-lock";
 // Inversiones, bienes, cotizaciones y patrimonio neto.
 // Una valuación cambia el patrimonio, nunca la caja. Aportar o retirar sí mueve dinero.
 import type { Db } from "./ledger";
-import { accountBalances, readBalances, UserError } from "./ledger";
+import { accountBalances, assertMoneyPrecision, readBalances, UserError } from "./ledger";
+import type { Prisma } from "@/generated/prisma/client";
 import { debtDetail } from "./debts";
 import { dec, round2, ZERO, type MoneyValue } from "@/lib/money";
 import { period } from "@/lib/dates";
@@ -54,6 +55,7 @@ export async function investmentMove(db: Db, ws: string, input: { investmentId: 
   const acc = await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
   if (!acc || acc.type === "CREDIT_CARD") throw new UserError("Elegí una cuenta de dinero.");
   if (acc.currency !== inv.currency) throw new UserError(`Elegí una cuenta en ${inv.currency}.`);
+  assertMoneyPrecision(input.amount, inv.currency);
   const a = round2(input.amount);
   if (!a.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   return db.$transaction(async (tx) => {
@@ -71,10 +73,12 @@ export async function addValuation(db: Db, ws: string, input: { investmentId?: s
   if (input.investmentId) {
     const inv = await db.investment.findFirst({ where: { id: input.investmentId, workspaceId: ws } });
     if (!inv) throw new UserError("No encontramos esa inversión.");
+    assertMoneyPrecision(input.value, inv.currency);
     return db.valuation.create({ data: { investmentId: inv.id, value: v.toFixed(2), currency: inv.currency, date: input.date } });
   }
   const as = await db.asset.findFirst({ where: { id: input.assetId, workspaceId: ws } });
   if (!as) throw new UserError("No encontramos ese bien.");
+  assertMoneyPrecision(input.value, as.currency);
   return db.valuation.create({ data: { assetId: as.id, value: v.toFixed(2), currency: as.currency, date: input.date } });
 }
 
@@ -87,16 +91,27 @@ export async function createHolding(db: Db, ws: string, input: { assetClass: Ass
   const currency = input.currency || info.currency || "";
   if (!currency) throw new UserError("Elegí la moneda del fondo.");
   const label = ASSET_CLASSES.find((a) => a.key === input.assetClass)!.label;
-  const inv = await db.investment.create({ data: { workspaceId: ws, name: input.name?.trim() || info.ticker, kind: label, currency, ticker: info.ticker, assetClass: input.assetClass, quoteId: info.quoteId } });
-  await holdingTrade(db, ws, { investmentId: inv.id, side: "BUY", quantity: input.quantity, total: input.total, accountId: input.accountId, date: input.date, userId: input.userId });
-  return inv;
+  return db.$transaction(async tx => {
+    await lockWorkspace(tx, ws);
+    const inv = await tx.investment.create({ data: { workspaceId: ws, name: input.name?.trim() || info.ticker, kind: label, currency, ticker: info.ticker, assetClass: input.assetClass, quoteId: info.quoteId } });
+    await writeHoldingTrade(tx, ws, { investmentId: inv.id, side: "BUY", quantity: input.quantity, total: input.total, accountId: input.accountId, date: input.date, userId: input.userId });
+    return inv;
+  });
 }
 
-export async function holdingTrade(db: Db, ws: string, input: { investmentId: string; side: "BUY" | "SELL"; quantity: MoneyValue; total: MoneyValue; accountId?: string | null; date: Date; userId?: string | null }) {
+type HoldingTradeInput = { investmentId: string; side: "BUY" | "SELL"; quantity: MoneyValue; total: MoneyValue; accountId?: string | null; date: Date; userId?: string | null };
+export async function holdingTrade(db: Db, ws: string, input: HoldingTradeInput) {
+  return db.$transaction(tx => writeHoldingTrade(tx, ws, input));
+}
+
+async function writeHoldingTrade(db: Prisma.TransactionClient, ws: string, input: HoldingTradeInput) {
+  await lockWorkspace(db, ws);
   const inv = await db.investment.findFirst({ where: { id: input.investmentId, workspaceId: ws }, include: { movements: true } });
   if (!inv) throw new UserError("No encontramos esa inversión.");
+  assertMoneyPrecision(input.total, inv.currency);
   const q = dec(input.quantity), total = round2(input.total);
   if (!q.gt(0)) throw new UserError("Poné la cantidad (nominales, acciones o unidades).");
+  if (!q.isFinite() || !q.eq(q.toDecimalPlaces(8))) throw new UserError("La cantidad admite hasta ocho decimales. No se guardó redondeada.");
   if (total.lt(0)) throw new UserError("El importe no puede ser negativo.");
   if (input.side === "SELL") {
     const have = holdingQty(inv.movements);
@@ -105,13 +120,10 @@ export async function holdingTrade(db: Db, ws: string, input: { investmentId: st
   const acc = input.accountId ? await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } }) : null;
   if (input.accountId && (!acc || acc.type === "CREDIT_CARD")) throw new UserError("Elegí una cuenta de dinero.");
   if (acc && acc.currency !== inv.currency) throw new UserError(`${inv.ticker ?? inv.name} cotiza en ${inv.currency}: elegí una cuenta en ${inv.currency} o "No mover ninguna cuenta".`);
-  return db.$transaction(async (tx) => {
-    await lockWorkspace(tx, ws);
-    const t = acc && total.gt(0) ? await tx.transaction.create({
-      data: { workspaceId: ws, accountId: acc.id, type: "INVESTMENT", direction: input.side === "BUY" ? "OUT" : "IN", amount: total.toFixed(2), currency: acc.currency, description: `${input.side === "BUY" ? "Compra de" : "Venta de"} ${inv.ticker ?? inv.name}`, effectiveDate: input.date, economicPeriod: period(input.date), createdById: input.userId ?? null },
-    }) : null;
-    return tx.investmentMovement.create({ data: { investmentId: inv.id, kind: input.side, amount: total.toFixed(2), quantity: q.toFixed(8), date: input.date, transactionId: t?.id ?? null } });
-  });
+  const t = acc && total.gt(0) ? await db.transaction.create({
+    data: { workspaceId: ws, accountId: acc.id, type: "INVESTMENT", direction: input.side === "BUY" ? "OUT" : "IN", amount: total.toFixed(2), currency: acc.currency, description: `${input.side === "BUY" ? "Compra de" : "Venta de"} ${inv.ticker ?? inv.name}`, effectiveDate: input.date, economicPeriod: period(input.date), createdById: input.userId ?? null },
+  }) : null;
+  return db.investmentMovement.create({ data: { investmentId: inv.id, kind: input.side, amount: total.toFixed(2), quantity: q.toFixed(8), date: input.date, transactionId: t?.id ?? null } });
 }
 
 export async function deleteInvestment(db: Db, ws: string, id: string) {
@@ -194,6 +206,7 @@ export async function investmentsOverview(db: Db, ws: string) {
 // ---------- Bienes ----------
 
 export async function createAsset(db: Db, ws: string, input: { name: string; kind: string; currency: string; value: MoneyValue; date: Date; notes?: string | null }) {
+  assertMoneyPrecision(input.value, input.currency);
   if (!input.name.trim()) throw new UserError("Poné un nombre al bien.");
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);

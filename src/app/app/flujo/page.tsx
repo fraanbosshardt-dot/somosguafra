@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { forecast, type Certainty } from "@/server/forecast";
 import { formatMoney, ZERO } from "@/lib/money";
@@ -11,7 +12,7 @@ import { Help } from "@/components/help";
 export const metadata: Metadata = { title: "Flujo de caja" };
 
 export default async function Flow({ searchParams }: { searchParams: Promise<{ h?: string; c?: string; detalle?: string; mes?: string; pagina?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const sp = await searchParams;
   const long = await canUse(plan, "flujo5");
   const h = [12, 24, 36, 60].includes(Number(sp.h)) && (long || Number(sp.h) === 12) ? Number(sp.h) : 12;

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { goalsOverview } from "@/server/planning";
 import { formatMoney } from "@/lib/money";
@@ -15,7 +16,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 export const metadata: Metadata = { title: "Objetivos" };
 
 export default async function Goals() {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const today = todayIn(workspace.timezone);
   const goals = await goalsOverview(getDb(), workspace.id, today);
   const limited = !(await canUse(plan, "ilimitado")) && goals.length >= FREE_LIMITS.goals;

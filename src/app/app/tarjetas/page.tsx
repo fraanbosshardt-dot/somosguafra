@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { cardGroups } from "@/server/cards";
 import { formatMoney } from "@/lib/money";
@@ -13,7 +13,7 @@ import { CardFields } from "./card-fields";
 export const metadata: Metadata = { title: "Tarjetas" };
 
 export default async function Cards({ searchParams }: { searchParams: Promise<{ borrada?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const { borrada } = await searchParams;
   const db = getDb();
   const today = todayIn(workspace.timezone);

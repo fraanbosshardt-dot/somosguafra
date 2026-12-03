@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { publicCspObservation } from "./src/lib/public-csp";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -40,6 +41,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      ...publicCspObservation(process.env.PUBLIC_CSP_OBSERVE),
       // El logo público del correo debe poder cargarse en clientes de email.
       { source: "/email-logo.png", headers: [{ key: "Cross-Origin-Resource-Policy", value: "cross-origin" }] },
       // El service worker se revisa siempre, para que las actualizaciones lleguen enseguida.
