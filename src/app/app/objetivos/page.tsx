@@ -62,7 +62,7 @@ export default async function Goals() {
         <details className="more" open={goals.length === 0}>
           <summary>+ Nuevo objetivo</summary>
           {limited ? <p className="sub" style={{ paddingTop: 8 }}>El plan Gratis incluye {FREE_LIMITS.goals} objetivos. Con Pro no hay límite.</p> : (
-            <ActionForm action={createGoalAction} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 640 }}>
+            <ActionForm action={createGoalAction} className="goal-create-form" style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 640 }}>
               <div className="frow"><label className="field">Nombre<input name="name" placeholder="Ej.: Fondo de emergencia" /></label><label className="field">Meta<input name="target" inputMode="decimal" placeholder="0,00" /></label></div>
               <div className="frow"><label className="field">Moneda<select name="currency" defaultValue={workspace.baseCurrency}>{CURRENCIES.map((c) => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label><label className="field">Para cuándo (opcional)<input name="targetDate" type="date" /></label></div>
               <div className="frow"><label className="field">Ya tengo (opcional)<input name="saved" inputMode="decimal" placeholder="0,00" /></label><label className="field">Puedo aportar por mes (opcional)<input name="monthly" inputMode="decimal" placeholder="0,00" /></label></div>
