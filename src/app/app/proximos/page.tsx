@@ -96,7 +96,7 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
       </form>
       {matches.size > 0 && <p className="sub" role="status">Hay {matches.size} registros con el mismo concepto, fecha, importe original y moneda. Revisalos antes de cancelar: pueden ser operaciones distintas. Los pagos de meses diferentes no se consideran coincidencias.</p>}
       <div className="acts" style={{ justifyContent: "flex-end", marginBottom: -6 }}>
-        {elegir ? <Link className="btn sm" href={href({})}>Listo</Link> : coincidencias !== "1" && all.length > 1 && <Link className="btn sm" href={href({ elegir: "1" })}>Pagar varios juntos</Link>}
+        {elegir ? <Link className="btn sm" href={href({})}>Listo</Link> : coincidencias !== "1" && all.length > 1 && <Link className="btn sm" href={href({ elegir: "1" })}>{ver === "cobrar" ? "Cobrar varios juntos" : ver === "pagar" ? "Pagar varios juntos" : "Registrar varios juntos"}</Link>}
       </div>
       {elegir ? (() => {
         // Lo atrasado y lo de este mes (sin proyectados ni ventas de cereal estimadas): se paga lo que falta de cada uno.
@@ -104,7 +104,7 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
         const cand = all.filter((o) => visibleIds.has(o.id) && (o.overdue || period(o.dueDate) === thisMonth) && !(grainOn && isEstimatedGrain(o)) && (ver === "cobrar" ? o.direction === "RECEIVABLE" : ver === "pagar" ? o.direction === "PAYABLE" : true));
         return (
           <ActionForm action={bulkPayAction} id="bulkpay" className="card bulk-bar" style={{ position: "static" }}>
-            <div className="bulk-top"><b>Elegí los que ya pagaste o cobraste</b><SelectAll form="bulkpay" /></div>
+            <div className="bulk-top"><b>{ver === "cobrar" ? "Elegí los que ya cobraste" : ver === "pagar" ? "Elegí los que ya pagaste" : "Elegí los que ya pagaste o cobraste"}</b><SelectAll form="bulkpay" /></div>
             {cand.length ? <div className="list">{cand.map((o) => (
               <label className="li sel-row" key={o.id}>
                 <input type="checkbox" name="ids" value={o.id} form="bulkpay" aria-label={`Elegir ${o.description}`} />
@@ -117,7 +117,7 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
               <input type="date" name="date" aria-label="Fecha" defaultValue={today.toISOString().slice(0, 10)} style={{ minHeight: 40, border: "1px solid var(--line-2)", borderRadius: 8, padding: "0 10px", background: "var(--surface)", color: "var(--fg)" }} />
               <Submit>Registrar los elegidos</Submit>
             </div>
-            <p className="sub" style={{ margin: 0 }}>Se registra lo que falta de cada uno, desde esa cuenta. Los resúmenes de tarjeta se pagan completos; si pagaste otro monto, hacelo de a uno.</p>
+            <p className="sub" style={{ margin: 0 }}>{ver === "cobrar" ? "Se registra lo que falta cobrar de cada uno, en esa cuenta." : "Se registra lo que falta de cada uno, desde esa cuenta. Los resúmenes de tarjeta se pagan completos; si pagaste otro monto, hacelo de a uno."}</p>
           </ActionForm>
         );
       })() : shown.length === 0 ? (
