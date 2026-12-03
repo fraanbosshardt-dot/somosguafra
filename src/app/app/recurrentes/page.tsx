@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { fmtDate, isoDate, todayIn } from "@/lib/dates";
@@ -19,7 +20,7 @@ const FREQ: Record<string, string> = { DAILY: "Todos los días", WEEKLY: "Cada s
 const MONTHLY_LIKE = ["MONTHLY", "BIMONTHLY", "QUARTERLY", "SEMIANNUAL", "ANNUAL"];
 
 export default async function Rules({ searchParams }: { searchParams: Promise<{ nueva?: string; borrada?: string; terminada?: string; tipo?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const hasCosts = await canUse(plan, "informes");
   const sp = await searchParams as { nueva?: string; borrada?: string; terminada?: string; guardada?: string; tipo?: string };
   const db = getDb();

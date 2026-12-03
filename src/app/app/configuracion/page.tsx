@@ -2,13 +2,14 @@ import { CommunicationPreferences } from "@/components/communication-preferences
 import Link from "next/link";
 import { RecoveryCodes } from "@/components/recovery-codes";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { Icon } from "@/components/icons";
 import { MODULES } from "@/lib/modules";
 import { formatMoney } from "@/lib/money";
 import { PlanSubscriptionCard } from "@/components/plan-subscription-card";
 import { publicPlan } from "@/server/public-plan";
+import { planPaymentContext } from "@/server/plan-payment-context";
 import { planSettings, planFeatures } from "@/server/plans";
 import { billingConfig } from "@/server/billing";
 import { fmtDate } from "@/lib/dates";
@@ -32,7 +33,7 @@ export const metadata: Metadata = { title: "Configuración" };
 const TABS = [["general", "General"], ["funciones", "Funciones"], ["compartir", "Compartir"], ["seguridad", "Seguridad"], ["plan", "Plan"], ["datos", "Tus datos"]] as const;
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ tab?: string; pago?: string; pagoerror?: string; prueba?: string; ciclo?: string; cancelado?: string; cupon?: string; soloduenio?: string; yatenes?: string; verificar?: string; solicituddescartada?: string; pagos?: string; seguridaderror?: string }> }) {
-  const { user, workspace, modules, plan, session, membership } = await requireWorkspace();
+  const { user, workspace, modules, plan, session, membership } = await requireAppContext();
   const sp = await searchParams;
   const asked = sp.tab;
   const t = TABS.some(([k]) => k === asked) ? asked! : "general";
@@ -187,8 +188,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       getDb().invoice.count({ where: { workspaceId: workspace.id } }),
     ]);
     const agreement = await getDb().billingAgreement.findFirst({ where: { workspaceId: workspace.id, status: { not: "cancelled" } }, orderBy: { createdAt: "desc" } });
-    const lastPayment = await getDb().invoice.findFirst({ where: { workspaceId: workspace.id }, orderBy: [{ periodStart: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }], select: { status: true } });
-    const view = publicPlan(sub, membership.role === "OWNER", new Date(), { agreement, lastPaymentStatus: lastPayment?.status });
+    const paymentContext = await planPaymentContext(getDb(), workspace.id, sub, agreement);
+    const view = publicPlan(sub, membership.role === "OWNER", new Date(), { agreement, ...paymentContext });
     const { ensureReferralCode, referralStats, REFERRAL_DAYS } = await import("@/server/referrals");
     const { SITE } = await import("@/lib/seo");
     const [refCode, refStats] = await Promise.all([ensureReferralCode(getDb(), user.id), referralStats(getDb(), user.id)]);

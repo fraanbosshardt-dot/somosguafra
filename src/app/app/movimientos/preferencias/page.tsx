@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requireWorkspace, canUse } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { experienceFrom } from "@/lib/experience";
 import { PageHead } from "@/components/page";
@@ -8,7 +9,7 @@ import { experienceAction } from "./actions";
 import { PreferenceForm } from "./preference-form";
 export const metadata = { title: "Favoritos y reglas" };
 export default async function Preferences() {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const db = getDb(), prefs = experienceFrom(workspace.modules), pro = await canUse(plan, "informes");
   const [accounts, categories] = await Promise.all([
     db.account.findMany({ where: { workspaceId: workspace.id, active: true, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, select: { id: true, name: true, currency: true }, orderBy: { name: "asc" } }),

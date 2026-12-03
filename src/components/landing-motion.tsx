@@ -21,7 +21,7 @@ function countUp(el: HTMLElement) {
 
 export function LandingMotion() {
   useEffect(() => {
-    if (reduced()) return;
+    if (reduced() || window.matchMedia("(max-width: 900px), (pointer: coarse)").matches) return;
     const root = document.documentElement;
     const bar = document.querySelector<HTMLElement>(".lx-progress i");
     const hero = document.querySelector<HTMLElement>(".lx-phone-wrap");

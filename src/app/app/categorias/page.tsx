@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { PageHead, Tabs, SettingsFrame } from "@/components/page";
 import { ActionForm, Submit } from "@/components/forms";
@@ -13,7 +13,7 @@ import { searchText } from "@/lib/search-text";
 export const metadata: Metadata = { title: "Categorías" };
 
 export default async function Categories({ searchParams }: { searchParams: Promise<{ tipo?: string; borrada?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const sp = await searchParams;
   const kind = sp.tipo === "INCOME" ? "INCOME" : "EXPENSE";
   const db = getDb();

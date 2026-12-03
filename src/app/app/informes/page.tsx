@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import Decimal from "decimal.js";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { categoryReport } from "@/server/io";
 import { formatMoney, ZERO } from "@/lib/money";
@@ -15,7 +16,7 @@ const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct
 const short = (p: string) => MES[Number(p.slice(5, 7)) - 1];
 
 export default async function Reports({ searchParams }: { searchParams: Promise<{ a?: string; b?: string; cuenta?: string; mes?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   if (!(await canUse(plan, "informes"))) return <ProGate crumb="Análisis" title="Informes" text="Tus gastos por categoría mes a mes y la evolución de lo que entra y sale." trialUsed={!!workspace.subscription?.trialEndsAt} />;
   const cur = workspace.baseCurrency;
   const sp = await searchParams;

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { ZERO, formatMoney } from "@/lib/money";
 import { fmtDate, isoDate } from "@/lib/dates";
@@ -9,16 +9,20 @@ import { PageHead } from "@/components/page";
 import { ActionForm, Submit } from "@/components/forms";
 import { deleteMovementAction, updateMovementAction } from "@/app/actions/app";
 import { ConfirmSubmit } from "@/components/confirm-submit";
+import { debtForPayment, structuredDebtPayment } from "@/server/debt-payment-state";
 
 export const metadata: Metadata = { title: "Movimiento" };
 
 export default async function MovementDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const { id } = await params;
   const { error } = await searchParams;
   const db = getDb();
   const t = await db.transaction.findFirst({ where: { id, workspaceId: workspace.id }, include: { account: true, category: true, reversedBy: true, reversalOf: true, obligation: true } });
   if (!t) notFound();
+  const paymentDebt = await debtForPayment(db, workspace.id, t);
+  const structuredPayment = structuredDebtPayment(paymentDebt, t);
+  const internalDebtNote = t.type === "DEBT_PAYMENT" && !!t.notes?.startsWith("debt:");
   const splitTag = t.tags.find(tag => tag.startsWith("guafra:split:"));
   const splitParts = splitTag ? await db.transaction.findMany({where:{workspaceId:workspace.id,tags:{has:splitTag},reversalOfId:null},include:{category:{select:{name:true}},reversedBy:{select:{id:true}}},orderBy:[{createdAt:"asc"},{id:"asc"}]}) : [];
   const kind = t.type === "INCOME" ? "INCOME" : "EXPENSE";
@@ -57,9 +61,11 @@ export default async function MovementDetail({ params, searchParams }: { params:
         <div className="big" style={{ fontSize: 32 }}><span className={transfer ? "" : isIn ? "pos" : "neg"}>{transfer ? "" : isIn ? "+" : "−"}{formatMoney(t.amount, t.currency)}</span></div>
         {t.obligation && <p className="sub">Es un pago de “{t.obligation.description}”.</p>}
         {plan && <p className="sub">Compra en {plan.installments} cuotas con tarjeta.</p>}
+        {paymentDebt && <p className="sub"><Link className="lk" href={`/app/deudas/${paymentDebt.id}`}>Ver deuda vinculada</Link></p>}
         {reversed && <div className="notice" style={{ marginTop: 10 }}>{t.reversedBy ? "Este movimiento estaba anulado." : `Anulaba a “${t.reversalOf?.description}”.`} Si ya no lo necesitás, eliminalo: se borran los dos.</div>}
       </div>
-      {!reversed && (
+      {structuredPayment && <div className="card"><h3>Este pago cambió las condiciones de la deuda</h3><p>Un anticipo o una cancelación también cambia las cuotas. Modificar sólo el movimiento dejaría el saldo y el cronograma sin coincidir.</p><p className="sub">No se puede corregir o eliminar aisladamente desde esta pantalla. Revisá la deuda completa antes de hacer cambios.</p><Link className="btn" href={`/app/deudas/${paymentDebt!.id}`}>Revisar deuda</Link></div>}
+      {!reversed && !structuredPayment && (
         <div className="card">
           <div className="chead"><h3>Corregir</h3></div>
           <ActionForm action={updateMovementAction} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -78,17 +84,18 @@ export default async function MovementDetail({ params, searchParams }: { params:
               <label className="field">Fecha<input name="effectiveDate" type="date" defaultValue={isoDate(t.effectiveDate)} /></label>
               <label className="field">Corresponde al mes<input name="economicPeriod" type="month" defaultValue={t.economicPeriod} /></label>
             </div>
-            <label className="field">Notas<input name="notes" defaultValue={t.notes ?? ""} /></label>
+            {!internalDebtNote && <label className="field">Notas<input name="notes" defaultValue={t.notes ?? ""} /></label>}
+            {internalDebtNote && <p className="sub" style={{ margin: 0 }}>El pago conserva automáticamente su vínculo con la deuda. Al corregir el importe, también se actualiza el capital pendiente.</p>}
             {fixedAmount && <p className="sub" style={{ margin: 0 }}>{grain ? "El importe de una venta de cereal se corrige desde Ventas de cereal." : plan ? "El importe de una compra en cuotas no se cambia acá: si está mal, eliminala y cargala de nuevo." : "Este importe se corrige desde su propia pantalla."}</p>}
             <div className="acts" style={{ justifyContent: "flex-end" }}><Submit>Guardar cambios</Submit></div>
           </ActionForm>
         </div>
       )}
-      <form action={deleteMovementAction} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      {!structuredPayment && <form action={deleteMovementAction} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
         <input type="hidden" name="id" value={t.id} />
         <p className="sub" style={{ margin: 0, maxWidth: "52ch" }}>¿Lo cargaste por error? Eliminalo: se borra del todo y el saldo vuelve a como estaba.</p>
         <ConfirmSubmit className="btn danger" question={question} yes="Sí, eliminar">Eliminar movimiento</ConfirmSubmit>
-      </form>
+      </form>}
     </div>
   );
 }

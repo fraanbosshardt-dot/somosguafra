@@ -3,7 +3,6 @@ import { Fredoka, Roboto } from "next/font/google";
 import { SITE } from "@/lib/seo";
 import { PwaRegister } from "@/components/pwa";
 import "./globals.css";
-import "./nx.css";
 import { PREFERENCE_SCRIPT } from "@/lib/preference-script";
 
 const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-roboto", display: "swap" });

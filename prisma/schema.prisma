@@ -136,6 +136,7 @@ model Workspace {
   auditLogs      AuditLog[]
   invoices       Invoice[]
   billingAgreements BillingAgreement[]
+  operationReceipts OperationReceipt[]
 }
 
 model Membership {
@@ -775,6 +776,20 @@ model ImportBatch {
   rows        Int
   status      String    @default("APPLIED") // APPLIED | REVERTED
   createdAt   DateTime  @default(now())
+}
+
+// Resultado confirmado en la misma transacción que el movimiento financiero.
+// No guardar datos de formulario: sólo huella y respuesta mínima del servicio.
+model OperationReceipt {
+  workspaceId String
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  key String
+  kind String
+  payloadHash String
+  result Json
+  createdAt DateTime @default(now())
+
+  @@id([workspaceId, key])
 }
 
 model AuditLog {

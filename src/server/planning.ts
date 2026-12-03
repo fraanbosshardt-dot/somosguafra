@@ -3,7 +3,7 @@ import { resourceQuotaAvailable } from "./resource-quota";
 import { lockWorkspace } from "./workspace-lock";
 // Presupuestos y objetivos de ahorro.
 import type { Db } from "./ledger";
-import { remaining, UserError } from "./ledger";
+import { assertMoneyPrecision, remaining, UserError } from "./ledger";
 import { dec, round2, ZERO, type MoneyValue } from "@/lib/money";
 import { addMonths, periodEnd, periodStart, todayIn } from "@/lib/dates";
 import type Decimal from "decimal.js";
@@ -11,8 +11,10 @@ import type Decimal from "decimal.js";
 // ---------- Presupuestos ----------
 
 export async function budgetFor(db: Db, ws: string, p: string, currency: string, today = todayIn()) {
-  const [budget, cats, tx, obs] = await Promise.all([
-    db.budget.findUnique({ where: { workspaceId_period: { workspaceId: ws, period: p } }, include: { lines: true } }),
+  const budget = await db.budget.findUnique({ where: { workspaceId_period: { workspaceId: ws, period: p } }, include: { lines: true } });
+  // Cambiar la moneda del perfil no reinterpreta los importes históricos.
+  currency = budget?.currency ?? currency;
+  const [cats, tx, obs] = await Promise.all([
     db.category.findMany({ where: { workspaceId: ws, kind: "EXPENSE" }, orderBy: { name: "asc" } }),
     db.transaction.findMany({ where: { workspaceId: ws, currency, type: "EXPENSE", economicPeriod: p }, select: { amount: true, direction: true, categoryId: true } }),
     db.obligation.findMany({ where: { workspaceId: ws, currency, direction: "PAYABLE", status: { in: ["PENDING", "PARTIAL"] }, economicPeriod: p }, include: { payments: true } }),
@@ -40,10 +42,11 @@ export async function budgetFor(db: Db, ws: string, p: string, currency: string,
     })
     .filter((r) => r.limit || r.spent.gt(0) || r.committed.gt(0));
   const sum = (f: (r: (typeof rows)[number]) => Decimal | null) => rows.reduce((a, r) => a.plus(f(r) ?? ZERO), ZERO);
-  return { budget, rows, categories: top, totals: { limit: sum((r) => r.limit), spent: sum((r) => r.spent), committed: sum((r) => r.committed), scheduled: sum((r) => r.scheduled) } };
+  return { budget, currency, rows, categories: top, totals: { limit: sum((r) => r.limit), spent: sum((r) => r.spent), committed: sum((r) => r.committed), scheduled: sum((r) => r.scheduled) } };
 }
 
 export async function saveBudget(db: Db, ws: string, p: string, currency: string, lines: { categoryId: string; limit: MoneyValue | null; projectRemaining?: boolean }[], options: { onlyIfEmpty?: boolean } = {}) {
+  for (const line of lines) if (line.limit != null) assertMoneyPrecision(line.limit, currency);
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(p)) throw new UserError("Elegí un mes válido.");
   if (lines.length > 300 || new Set(lines.map((l) => l.categoryId)).size !== lines.length) throw new UserError("Revisá las categorías del presupuesto.");
   if (lines.some((l) => l.limit != null && (!round2(l.limit).isFinite() || round2(l.limit).lt(0) || round2(l.limit).gte("10000000000000000")))) throw new UserError("Revisá los límites: usá importes positivos dentro del rango permitido.");
@@ -51,6 +54,8 @@ export async function saveBudget(db: Db, ws: string, p: string, currency: string
   const valid = lines.filter((l) => cats.has(l.categoryId) && l.limit != null && round2(l.limit).gt(0));
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const existing = await tx.budget.findUnique({ where: { workspaceId_period: { workspaceId: ws, period: p } } });
+    if (existing && existing.currency !== currency) throw new UserError("Este presupuesto está en otra moneda. Actualizá la pantalla para conservar sus importes originales.");
     if (options.onlyIfEmpty && await tx.budgetLine.count({ where: { budget: { workspaceId: ws, period: p } } })) throw new UserError("Este mes ya tiene un presupuesto. Revisá sus límites antes de reemplazarlo.");
     const b = await tx.budget.upsert({ where: { workspaceId_period: { workspaceId: ws, period: p } }, create: { workspaceId: ws, period: p, currency }, update: {} });
     await tx.budgetLine.deleteMany({ where: { budgetId: b.id } });
@@ -66,12 +71,13 @@ export async function copyBudget(db: Db, ws: string, from: string, to: string, c
   const active = new Set((await db.category.findMany({ where: { workspaceId: ws, kind: "EXPENSE", parentId: null, archived: false }, select: { id: true } })).map((c) => c.id));
   const lines = prev.lines.filter((l) => active.has(l.categoryId));
   if (!lines.length) throw new UserError("El presupuesto anterior no tiene categorías activas para copiar.");
-  return saveBudget(db, ws, to, currency, lines.map((l) => ({ categoryId: l.categoryId, limit: l.limitAmount, projectRemaining: l.projectRemaining })), { onlyIfEmpty: true });
+  return saveBudget(db, ws, to, prev.currency, lines.map((l) => ({ categoryId: l.categoryId, limit: l.limitAmount, projectRemaining: l.projectRemaining })), { onlyIfEmpty: true });
 }
 
 export async function budgetDetail(db: Db, ws: string, p: string, currency: string, categoryId: string, view: "gastos" | "previstos", page: number, today: Date) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(p)) throw new UserError("Elegí un mes válido.");
   const b = await budgetFor(db, ws, p, currency, today);
+  currency = b.currency;
   const row = b.rows.find((r) => r.id === categoryId && r.limit);
   if (!row) return null;
   const children = await db.category.findMany({ where: { workspaceId: ws, parentId: categoryId }, select: { id: true } });
@@ -83,7 +89,7 @@ export async function budgetDetail(db: Db, ws: string, p: string, currency: stri
   const current = Math.min(Math.max(1, Number.isFinite(page) ? Math.floor(page) : 1), Math.max(1, Math.ceil(count / 50)));
   const expenses = view === "gastos" ? await db.transaction.findMany({ where: txWhere, orderBy: [{ effectiveDate: "desc" }, { id: "desc" }], skip: (current - 1) * 50, take: 50 }) : [];
   const pending = view === "previstos" ? await db.obligation.findMany({ where: obWhere, include: { payments: true }, orderBy: [{ dueDate: "asc" }, { id: "asc" }], skip: (current - 1) * 50, take: 50 }) : [];
-  return { row, expenses, pending, count, page: current, pages: Math.max(1, Math.ceil(count / 50)) };
+  return { row, currency, expenses, pending, count, page: current, pages: Math.max(1, Math.ceil(count / 50)) };
 }
 
 // ---------- Objetivos ----------
@@ -104,6 +110,7 @@ export async function goalsOverview(db: Db, ws: string, today: Date) {
 export async function addContribution(db: Db, ws: string, goalId: string, amount: MoneyValue, date: Date) {
   const g = await db.goal.findFirst({ where: { id: goalId, workspaceId: ws } });
   if (!g) throw new UserError("No encontramos ese objetivo.");
+  assertMoneyPrecision(amount, g.currency);
   const a = round2(amount);
   if (a.isZero()) throw new UserError("El importe no puede ser cero.");
   return db.goalContribution.create({ data: { goalId: g.id, amount: a.toFixed(2), date } });
@@ -112,6 +119,7 @@ export async function addContribution(db: Db, ws: string, goalId: string, amount
 export const monthBounds = (p: string) => ({ from: periodStart(p), to: periodEnd(p) });
 
 export async function createGoal(db: Db, ws: string, input: { name: string; target: MoneyValue; currency: string; targetDate: Date | null; monthly: MoneyValue | null; saved: MoneyValue | null; today: Date }) {
+  for (const amount of [input.target, input.monthly, input.saved]) if (amount != null) assertMoneyPrecision(amount, input.currency);
   const target = round2(input.target), monthly = input.monthly == null ? null : round2(input.monthly), saved = input.saved == null ? ZERO : round2(input.saved);
   if (!input.name.trim() || input.name.length > 100) throw new UserError("Escribí un nombre de hasta 100 caracteres.");
   if (!target.gt(0) || saved.lt(0) || monthly?.lt(0)) throw new UserError("La meta tiene que ser positiva y los aportes no pueden ser negativos.");
@@ -126,6 +134,9 @@ export async function createGoal(db: Db, ws: string, input: { name: string; targ
 
 // Editar la meta no mueve dinero ni modifica el historial de aportes o su moneda.
 export async function editGoal(db: Db, ws: string, id: string, input: { name: string; target: MoneyValue; targetDate: Date | null; monthly: MoneyValue | null }) {
+  const goal = await db.goal.findFirst({ where: { id, workspaceId: ws }, select: { currency: true } });
+  if (!goal) throw new UserError("No encontramos ese objetivo.");
+  for (const amount of [input.target, input.monthly]) if (amount != null) assertMoneyPrecision(amount, goal.currency);
   const target = round2(input.target), monthly = input.monthly == null ? null : round2(input.monthly);
   if (!input.name.trim() || input.name.trim().length > 100) throw new UserError("Escribí un nombre de hasta 100 caracteres.");
   if (!target.isFinite() || !target.gt(0) || (monthly != null && (!monthly.isFinite() || monthly.lt(0)))) throw new UserError("La meta tiene que ser positiva y el aporte no puede ser negativo.");

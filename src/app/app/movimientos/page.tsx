@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import type { Prisma } from "@/generated/prisma/client";
 import { dec, formatMoney, ZERO } from "@/lib/money";
@@ -20,7 +20,7 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 const TYPE_LABEL: Record<string, string> = { TRANSFER: "Transferencia", ADJUSTMENT: "Corrección de saldo", DEBT_PAYMENT: "Cuota de deuda", CARD_PAYMENT: "Pago de tarjeta", INVESTMENT: "Inversión", DEBT_DISBURSEMENT: "Préstamo recibido" };
 
 export default async function Movements({ searchParams }: { searchParams: Promise<{ mes?: string; tipo?: string; q?: string; categoria?: string; desde?: string; hasta?: string; n?: string; guardado?: string; borrado?: string; unido?: string; elegir?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const sp = await searchParams;
   const p = validPeriod(sp.mes) ? sp.mes! : period(todayIn(workspace.timezone));
   const tipo = ["INCOME", "EXPENSE", "TRANSFER"].includes(sp.tipo ?? "") ? sp.tipo! : "ALL";

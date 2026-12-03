@@ -40,7 +40,7 @@ export function BudgetEditor({ period, cats, symbol, hasBudget, ended }: { perio
               <div className="bud-row" key={r.id}>
                 <div className="bud-name"><b>{c.name}</b>{c.avg > 0 && <span className="sub">Promedio de los 3 meses anteriores: {symbol} {fmt(c.avg)}</span>}</div>
                 <label className="bud-amt"><span className="sr-only">Límite para {c.name}</span><em>{symbol}</em><input name={`limit:${r.id}`} inputMode="decimal" value={r.value} placeholder="0" onChange={(e) => setRows((x) => x.map((y, j) => (j === i ? { ...y, value: e.target.value } : y)))} /></label>
-                <label className="budget-project"><input type="checkbox" name={`project:${r.id}`} checked={r.project} onChange={(e) => setRows((x) => x.map((y, j) => j === i ? { ...y, project: e.target.checked } : y))} /><span>Contar el margen en mi flujo de caja<span className="budget-project-preview">{ended ? "Mes finalizado: no agrega estimaciones futuras." : r.project ? `Estimación adicional: ${symbol} ${fmt(remainder.gt(0) ? remainder.toFixed(2) : 0)} al final del mes.` : "Solo controla el límite; no agrega una estimación al flujo."}</span></span></label>
+                <label className="budget-project"><input type="checkbox" name={`project:${r.id}`} checked={r.project} onChange={(e) => setRows((x) => x.map((y, j) => j === i ? { ...y, project: e.target.checked } : y))} /><span>Contar el margen en mi flujo de caja<span className="budget-project-preview">{ended ? "Mes finalizado: no agrega estimaciones futuras." : r.project ? `Proyección activada: ${symbol} ${fmt(remainder.gt(0) ? remainder.toFixed(2) : 0)} de gasto futuro estimado al final del mes. Tu saldo actual no cambia.` : "Proyección desactivada: este presupuesto solo controla el límite. Activá la opción para incluir el margen restante en el flujo."}</span></span></label>
                 <button type="button" className="dots" aria-label={`Quitar ${c.name}`} title="Quitar" onClick={() => setRows((x) => x.filter((_, j) => j !== i))}>×</button>
               </div>
             );
@@ -56,7 +56,7 @@ export function BudgetEditor({ period, cats, symbol, hasBudget, ended }: { perio
           </select>
         </div>
       )}
-      <div className="stm-foot"><p className="sub">Guardá para aplicar los límites y sus opciones. No mueve dinero. Quitar una categoría conserva sus gastos; solo quita el límite.</p><Submit>Guardar presupuesto</Submit></div>
+      <div className="stm-foot"><p className="sub">Guardá el presupuesto para aplicar los límites y activar o desactivar la proyección. No mueve dinero. Quitar una categoría conserva sus gastos; solo quita el límite.</p><Submit>Guardar presupuesto</Submit></div>
     </ActionForm>
   );
 }

@@ -4,6 +4,7 @@ import { requireOwner } from "@/lib/auth/session";
 import { getDb } from "@/lib/db";
 import { billingConfig } from "@/server/billing";
 import { publicPlan } from "@/server/public-plan";
+import { planPaymentContext } from "@/server/plan-payment-context";
 import { checkoutAction } from "@/app/actions/modules";
 import { PageHead } from "@/components/page";
 import { OnceButton } from "@/components/forms";
@@ -18,7 +19,8 @@ export default async function Purchase({ searchParams }: { searchParams: Promise
   const cycle = (await searchParams).ciclo === "anual" ? "yearly" : "monthly";
   const db = getDb();
   const [bill, sub, agreement] = await Promise.all([billingConfig(db), db.subscription.findUnique({ where: { workspaceId: workspace.id } }), db.billingAgreement.findFirst({ where: { workspaceId: workspace.id, status: { not: "cancelled" } }, orderBy: { createdAt: "desc" } })]);
-  const view = publicPlan(sub, true, new Date(), { agreement });
+  const paymentContext = await planPaymentContext(db, workspace.id, sub, agreement);
+  const view = publicPlan(sub, true, new Date(), { agreement, ...paymentContext });
   if (!view.canChoosePlan && !(view.canResumeCheckout && agreement?.cycle === cycle) && !(cycle === "yearly" && view.canUpgradeAnnual)) redirect("/app/configuracion?tab=plan");
   const same = view.canResumeCheckout && agreement?.cycle === cycle;
   const replacing = view.canResumeCheckout && !same;

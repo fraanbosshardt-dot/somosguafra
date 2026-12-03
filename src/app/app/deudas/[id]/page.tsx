@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { debtDetail, debtHasPayments } from "@/server/debts";
-import { formatMoney } from "@/lib/money";
+import { dec, ZERO, formatMoney } from "@/lib/money";
 import { fmtDate, fmtPeriod, isoDate, period, todayIn } from "@/lib/dates";
 import { PageHead } from "@/components/page";
 import { ActionForm, Submit } from "@/components/forms";
@@ -18,7 +18,7 @@ const pct = (v: unknown) => (v == null ? "No informada" : `${Number(v).toFixed(2
 
 export default async function DebtPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ cancelada?: string; editada?: string; adelanto?: string; refinanciada?: string }> }) {
   const { id } = await params;
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const db = getDb();
   const det = await debtDetail(db, workspace.id, id);
   if (!det) notFound();
@@ -50,7 +50,7 @@ export default async function DebtPage({ params, searchParams }: { params: Promi
         <div><div className="lbl">{active ? "Te falta devolver" : debt.status === "CANCELLED" ? "Cancelada" : "Pagada"}</div><div className="big">{active ? fm(det.remainingCapital) : <span className="pos">✓</span>}</div>
           {debt.installments ? <><div className="bar" style={{ margin: "10px 0 6px", height: 10 }}><i style={{ width: `${(det.settledCount / debt.installments) * 100}%`, background: "var(--ink)" }} /></div><p className="sub">{det.settledCount} de {debt.installments} cuotas pagadas</p></> : <p className="sub">Sin cuotas ni fecha pactada.</p>}</div>
         <div className="hero-side">
-          {det.next && <div className="hrow"><span>Próxima cuota</span><b>{fm(det.next.total)} <span className="mut" style={{ fontWeight: 400 }}>· {fmtDate(det.next.dueDate)}</span></b></div>}
+          {det.next && <div className="hrow"><span>Próxima cuota · pendiente</span><b>{fm(dec(det.next.total).minus(det.next.paid ?? ZERO))} <span className="mut" style={{ fontWeight: 400 }}>· {fmtDate(det.next.dueDate)}</span></b></div>}
           {lastDue && <div className="hrow"><span>Terminás de pagar</span><b>{fmtPeriod(period(lastDue))}</b></div>}
           {det.futureSum.gt(0) && <div className="hrow"><span>Si pagás todas las cuotas</span><b>{fm(det.futureSum)}</b></div>}
           <div className="hrow"><span>Te prestaron</span><b>{fm(debt.principal)}</b></div>
@@ -61,7 +61,7 @@ export default async function DebtPage({ params, searchParams }: { params: Promi
         {active && (det.rows.length ? (<>
           {/* Pagar una parte antes: elegís si baja la cuota o el plazo */}
           <details className="more"><summary>Pagar una parte por adelantado</summary>
-            <ActionForm action={prepayDebtAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
+            <ActionForm action={prepayDebtAction} idempotent style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
               <input type="hidden" name="debtId" value={debt.id} />
               <p className="sub" style={{ margin: 0 }}>Adelantás capital y pagás menos intereses. Te falta devolver {fm(det.remainingCapital)}.</p>
               <div className="frow"><label className="field">¿Cuánto adelantás?<input name="amount" inputMode="decimal" placeholder="0,00" /></label><label className="field">Fecha<input name="date" type="date" defaultValue={isoDate(today)} /></label></div>
@@ -74,7 +74,7 @@ export default async function DebtPage({ params, searchParams }: { params: Promi
             </ActionForm>
           </details>
           <details className="more"><summary>Cancelar total</summary>
-            <ActionForm action={cancelDebtAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
+            <ActionForm action={cancelDebtAction} idempotent style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
               <input type="hidden" name="debtId" value={debt.id} />
               <p className="sub">Pedile al acreedor el saldo para cancelar (capital, interés del período y comisión, si hay). El valor propuesto es una estimación del capital según tu cronograma. Si hubo pagos parciales con intereses o cargos, se estiman proporcionalmente; ingresá el saldo confirmado por el acreedor.</p>
               <div className="frow"><label className="field">Importe a pagar hoy<input name="amount" inputMode="decimal" defaultValue={det.remainingCapital.toFixed(2).replace(".", ",")} /></label><label className="field">Fecha<input name="date" type="date" defaultValue={isoDate(today)} /></label></div>
@@ -95,7 +95,7 @@ export default async function DebtPage({ params, searchParams }: { params: Promi
           </details>
         </>) : (
           <details className="more" open><summary>Registrar un pago a cuenta</summary>
-            <ActionForm action={payDebtOnAccountAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
+            <ActionForm action={payDebtOnAccountAction} idempotent style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 560 }}>
               <input type="hidden" name="debtId" value={debt.id} />
               <div className="frow"><label className="field">Importe<input name="amount" inputMode="decimal" /></label><label className="field">Fecha<input name="date" type="date" defaultValue={isoDate(today)} /></label></div>
               <label className="field">Sale de<select name="accountId">{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>

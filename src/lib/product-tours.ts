@@ -5,7 +5,7 @@ export const PRODUCT_TOURS: Record<string, ProductTour> = {
   presupuestos: { title: "Tu presupuesto, paso a paso", steps: [
     { title: "Elegí cuánto querés gastar", text: "Seleccioná el mes y agregá un límite por categoría. Por ejemplo, $500.000 para comida. Crear ese límite no registra un gasto ni separa dinero de tus cuentas." },
     { title: "Registrá las compras cuando ocurran", text: "Cargá cada compra en Movimientos con esa categoría y mes. Si gastaste $100.000, llevás un 20 % del límite. Ver gastos y Ver previstos te permiten revisar lo registrado y lo comprometido." },
-    { title: "Anticipá lo que todavía falta", text: "El margen descuenta gastos, pendientes y programados reconocidos. Si activás Contar el margen en mi flujo de caja, se suma como estimación de gasto futuro, sin descontarlo del saldo actual. No cargues además el presupuesto completo como si fuera una compra." },
+    { title: "Anticipá lo que todavía falta", text: "El margen descuenta gastos, pendientes y programados reconocidos. Al activar Contar el margen en mi flujo de caja y guardar, el margen restante se incluye como gasto futuro estimado al final del mes, sin cambiar tu saldo actual. Si la opción está desactivada, solo controlás el límite y no agregás esa estimación al flujo. No cargues además el presupuesto completo como gasto recurrente." },
   ] },
   "presupuestos/trasladar": { title: "Antes de trasladar un presupuesto", steps: [
     { title: "Partí de un mes terminado", text: "Elegí el mes de origen y la moneda. El traslado es una herramienta Pro opcional; no necesitás usarla para llevar tus presupuestos habituales." },

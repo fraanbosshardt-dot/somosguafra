@@ -1,4 +1,4 @@
-import { lockWorkspace } from "./workspace-lock";
+import { lockWorkspace, type DataClient } from "./workspace-lock";
 // Tarjetas de crédito. La tarjeta es una cuenta de deuda (CREDIT_CARD):
 // - una compra es un GASTO en esa cuenta (se cuenta una sola vez, en su categoría y su mes);
 // - pagar el resumen es una TRANSFERENCIA desde el banco a la tarjeta (no es otro gasto).
@@ -6,7 +6,7 @@ import { lockWorkspace } from "./workspace-lock";
 // Una tarjeta con consumos en dos monedas (ej.: pesos y dólares) son dos "tarjetas" unidas por parentId:
 // comparten cierre y vencimiento, y cada moneda tiene su resumen.
 import type { Db } from "./ledger";
-import { accountBalances, readBalances, paidSoFar, remaining, UserError } from "./ledger";
+import { accountBalances, assertMoneyPrecision, readBalances, paidSoFar, remaining, UserError } from "./ledger";
 import { allocate, dec, round2, ZERO, type MoneyValue } from "@/lib/money";
 import { period } from "@/lib/dates";
 import type Decimal from "decimal.js";
@@ -79,7 +79,7 @@ function planLeft(cal: ReturnType<typeof calendar>, p: Plan, closing: Date): { l
   return { left: parts.slice(k).reduce((s, x) => s.plus(x), ZERO), paid: Math.min(k, p.installments), perMonth: parts[Math.min(k, parts.length - 1)] };
 }
 
-async function loadCard(db: Db, ws: string, cardId: string) {
+async function loadCard(db: DataClient, ws: string, cardId: string) {
   const card = await db.creditCard.findFirst({ where: { id: cardId, workspaceId: ws }, include: { plans: true, cycles: true, subscriptions: true, statements: { orderBy: { closingDate: "desc" } } } });
   if (!card || !card.accountId) throw new UserError("No encontramos esa tarjeta.");
   return card;
@@ -102,10 +102,10 @@ export function subDates(s: { dayOfMonth: number; startDate: Date; endDate: Date
 type CardLike = Omit<FullCard, "cycles" | "subscriptions"> & { cycles?: Cycle[]; subscriptions?: FullCard["subscriptions"] };
 type CardTx = { id: string; amount: MoneyValue; direction: string; idempotencyKey: string | null; effectiveDate: Date; categoryId?: string | null; cardHolder?: string | null };
 // Todas las compras de la tarjeta en un rango, de una sola vez (para no consultar la base mes por mes).
-async function cardTxs(db: Db, accountId: string, from: Date, to: Date): Promise<CardTx[]> {
+async function cardTxs(db: DataClient, accountId: string, from: Date, to: Date): Promise<CardTx[]> {
   return db.transaction.findMany({ where: { accountId, type: "EXPENSE", effectiveDate: { gt: from, lte: to } }, select: { id: true, amount: true, direction: true, idempotencyKey: true, effectiveDate: true, categoryId: true, cardHolder: true } });
 }
-export async function statementAmount(db: Db, card: CardLike, closing: Date, today?: Date, pre?: CardTx[]): Promise<{ total: Decimal; purchases: Decimal; installments: Decimal; extras: Decimal }> {
+export async function statementAmount(db: DataClient, card: CardLike, closing: Date, today?: Date, pre?: CardTx[]): Promise<{ total: Decimal; purchases: Decimal; installments: Decimal; extras: Decimal }> {
   const cal = calendar(card);
   const from = cal.prev(closing);
   const planTx = new Set(card.plans.map((p) => p.transactionId).filter(Boolean) as string[]);
@@ -130,6 +130,8 @@ export type CardInput = {
 };
 
 function checkCard(input: CardInput) {
+  assertMoneyPrecision(input.limit, input.currency);
+  if (input.monthlyFee != null) assertMoneyPrecision(input.monthlyFee, input.currency);
   if (!input.name.trim()) throw new UserError("Poné un nombre para la tarjeta.");
   if (input.closingDay < 1 || input.closingDay > 31 || input.dueDay < 1 || input.dueDay > 31) throw new UserError("Los días de cierre y vencimiento van del 1 al 31.");
   if (input.last4 && !/^\d{4}$/.test(input.last4)) throw new UserError("Los últimos 4 números tienen que ser 4 dígitos.");
@@ -259,6 +261,8 @@ export async function cardPurchase(
   const n = input.installments ?? 1;
   if (!Number.isInteger(n) || n < 1 || n > 60) throw new UserError("Las cuotas van de 1 a 60.");
   const total = round2(input.financedTotal ?? input.amount);
+  assertMoneyPrecision(input.amount, card.currency);
+  if (input.financedTotal != null) assertMoneyPrecision(input.financedTotal, card.currency);
   if (!total.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   if (input.categoryId && !(await db.category.findFirst({ where: { id: input.categoryId, workspaceId: ws, kind: "EXPENSE" } }))) throw new UserError("Elegí una categoría de gasto.");
   const dup = input.idempotencyKey ? await db.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: input.idempotencyKey } }) : null;
@@ -302,6 +306,7 @@ export async function cardRefund(db: Db, ws: string, input: { cardId: string; de
     if (!other) throw new UserError(`Esta tarjeta no tiene consumos en ${input.currency}.`);
     card = await loadCard(db, ws, other.id);
   }
+  assertMoneyPrecision(input.amount, card.currency);
   const amount = round2(input.amount);
   if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   if (!input.description.trim()) throw new UserError("Poné qué te devolvieron.");
@@ -334,6 +339,7 @@ export async function addSubscription(db: Db, ws: string, input: { cardId: strin
     card = await loadCard(db, ws, other.id);
   }
   if (!input.description.trim()) throw new UserError("Poné qué es (ej.: Netflix).");
+  assertMoneyPrecision(input.amount, card.currency);
   if (!round2(input.amount).gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   if (!(input.dayOfMonth >= 1 && input.dayOfMonth <= 31)) throw new UserError("El día del mes va del 1 al 31.");
   return db.cardSubscription.create({ data: { cardId: card.id, description: input.description.trim(), amount: round2(input.amount).toFixed(2), dayOfMonth: input.dayOfMonth, categoryId: input.categoryId ?? null, holder: input.holder?.trim() || null, startDate: input.startDate } });
@@ -370,25 +376,31 @@ export async function closeStatements(db: Db, ws: string, today: Date) {
     let c = cal.closingFor(card.createdAt);
     for (let i = 0; i < 36 && c <= today; i++, c = cal.next(c)) {
       if (card.statements.some((s) => s.closingDate.getTime() === c.getTime())) continue;
-      const iso = c.toISOString().slice(0, 10);
-      const p = period(c);
-      // Cargos fijos del resumen.
-      if (card.monthlyFee && dec(card.monthlyFee).gt(0) && !(await db.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: `cardfee:${card.id}:${iso}` } }))) {
-        await db.transaction.create({ data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: round2(card.monthlyFee).toFixed(2), currency: card.currency, description: `${card.name}: cargos del resumen`, effectiveDate: c, economicPeriod: p, idempotencyKey: `cardfee:${card.id}:${iso}`, notes: "Mantenimiento, seguro y otros cargos fijos" } });
-      }
-      // Lo que quedó sin pagar de resúmenes anteriores en los que pagaste una parte.
-      const partial = await db.obligation.findMany({ where: { workspaceId: ws, sourceType: "card", sourceId: card.id, status: "PARTIAL", dueDate: { lt: c } }, include: { payments: true } });
-      const carried = partial.reduce((s, o) => s.plus(remaining(o)), ZERO);
-      if (carried.gt(0) && card.financeRate && dec(card.financeRate).gt(0) && !(await db.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: `cardint:${card.id}:${iso}` } }))) {
-        const interest = round2(carried.times(dec(card.financeRate)).dividedBy(1200));
-        if (interest.gt(0)) await db.transaction.create({ data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: interest.toFixed(2), currency: card.currency, description: `${card.name}: intereses por pagar menos que el total`, effectiveDate: c, economicPeriod: p, idempotencyKey: `cardint:${card.id}:${iso}`, notes: `Sobre ${carried.toFixed(2)} a ${dec(card.financeRate).toFixed(2)}% anual` } });
-      }
-      const { total: base } = await statementAmount(db, card, c);
-      const total = round2(base.plus(carried));
-      if (!total.gt(0)) continue;
-      const due = cal.due(c);
+      // Cada cierre relee los datos bajo el bloqueo compartido con pagos y compras.
+      // Cargos, intereses, traslado del saldo y resumen se confirman juntos.
       await db.$transaction(async (tx) => {
-    await lockWorkspace(tx, ws);
+        await lockWorkspace(tx, ws);
+        const card = await loadCard(tx, ws, id);
+        if (!card.active || card.statements.some((s) => s.closingDate.getTime() === c.getTime())) return;
+        const cal = calendar(card);
+        if (cal.closingFor(c).getTime() !== c.getTime()) return;
+        const iso = c.toISOString().slice(0, 10);
+        const p = period(c);
+        // Cargos fijos del resumen.
+        if (card.monthlyFee && dec(card.monthlyFee).gt(0) && !(await tx.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: `cardfee:${card.id}:${iso}` } }))) {
+          await tx.transaction.create({ data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: round2(card.monthlyFee).toFixed(2), currency: card.currency, description: `${card.name}: cargos del resumen`, effectiveDate: c, economicPeriod: p, idempotencyKey: `cardfee:${card.id}:${iso}`, notes: "Mantenimiento, seguro y otros cargos fijos" } });
+        }
+        // Lo que quedó sin pagar de resúmenes anteriores en los que pagaste una parte.
+        const partial = await tx.obligation.findMany({ where: { workspaceId: ws, sourceType: "card", sourceId: card.id, status: "PARTIAL", dueDate: { lt: c } }, include: { payments: true } });
+        const carried = partial.reduce((s, o) => s.plus(remaining(o)), ZERO);
+        if (carried.gt(0) && card.financeRate && dec(card.financeRate).gt(0) && !(await tx.transaction.findFirst({ where: { workspaceId: ws, idempotencyKey: `cardint:${card.id}:${iso}` } }))) {
+          const interest = round2(carried.times(dec(card.financeRate)).dividedBy(1200));
+          if (interest.gt(0)) await tx.transaction.create({ data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: interest.toFixed(2), currency: card.currency, description: `${card.name}: intereses por pagar menos que el total`, effectiveDate: c, economicPeriod: p, idempotencyKey: `cardint:${card.id}:${iso}`, notes: `Sobre ${carried.toFixed(2)} a ${dec(card.financeRate).toFixed(2)}% anual` } });
+        }
+        const { total: base } = await statementAmount(tx, card, c);
+        const total = round2(base.plus(carried));
+        if (!total.gt(0)) return;
+        const due = cal.due(c);
         for (const o of partial) await tx.obligation.update({ where: { id: o.id }, data: { status: "CANCELLED", notes: `Lo que faltó pagar pasó al resumen ${p}` } });
         const ob = await tx.obligation.create({ data: { workspaceId: ws, direction: "PAYABLE", description: `${card.name} — resumen ${p}`, amount: total.toFixed(2), currency: card.currency, dueDate: due, economicPeriod: p, sourceType: "card", sourceId: card.id } });
         await tx.cardStatement.create({ data: { cardId: card.id, closingDate: c, dueDate: due, totalAmount: total.toFixed(2), minimumAmount: round2(total.times("0.1")).toFixed(2), carriedAmount: carried.toFixed(2), obligationId: ob.id } });
@@ -526,6 +538,7 @@ export type CarryInstallment = { description: string; amount: MoneyValue; remain
 // (las compras fueron antes de usar Somos Guafra), así no se cuenta dos veces.
 export async function loadStatement(db: Db, ws: string, input: { cardId: string; closingDate: Date; dueDate: Date; total: MoneyValue; minimum?: MoneyValue | null; carry?: CarryInstallment[]; userId?: string | null }) {
   const card = await loadCard(db, ws, input.cardId);
+  for (const value of [input.total, input.minimum, ...(input.carry ?? []).map(c => c.amount)]) if (value != null) assertMoneyPrecision(value, card.currency);
   const cal = calendar(card);
   const total = round2(input.total);
   if (total.lt(0)) throw new UserError("El total no puede ser negativo.");

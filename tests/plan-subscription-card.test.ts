@@ -46,6 +46,20 @@ it("an uncertain request cannot be paid again or cancelled as if confirmed", () 
   expect(html).not.toContain("Elegir Pro");
   expect(html).not.toContain("Cancelar suscripción");
 });
+it.each(["pending", "in_process", "authorized", "in_mediation", "approved"])("a %s payment linked to the checkout hides replacement, retry and discard controls", status => {
+  const view = publicPlan(trial, true, now, { agreement: { status: "pending", cycle: "monthly", providerRef: "processing", checkoutUrl: "saved", createdAt: new Date(now.getTime() - 2 * 864e5) }, checkoutPaymentStatus: status });
+  const html = render(view);
+  expect(view).toMatchObject({ paymentProcessing: true, pendingNeedsReview: false, canChoosePlan: false, canResumeCheckout: false, canDiscardCheckout: false });
+  expect(html).toContain("verificando el resultado del pago");
+  expect(html).not.toContain("Descartar solicitud");
+  expect(html).not.toContain("Retomar solicitud");
+  expect(html).not.toContain('type="radio"');
+});
+it("an old incomplete checkout asks for review without inventing an expiry or canceling the trial", () => {
+  const view = publicPlan(trial, true, now, { agreement: { status: "pending", cycle: "monthly", providerRef: "old", checkoutUrl: "saved", createdAt: new Date(now.getTime() - 2 * 864e5) } });
+  expect(view).toMatchObject({ access: "trial", canResumeCheckout: true, pendingNeedsReview: true });
+  expect(render(view)).toContain("El tiempo transcurrido no cancela tu acceso");
+});
 
 it("shared members cannot purchase, upgrade or cancel", () => {
   const html = render(publicPlan(trial, false, now));

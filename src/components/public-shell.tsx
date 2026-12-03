@@ -22,7 +22,7 @@ export function PublicShell({ children, logged = false }: { children: React.Reac
       <PublicNav logged={logged} />
       <main id="contenido" tabIndex={-1}>{children}</main>
       <SiteFooter />
-      <Analytics />
+      {process.env.VERCEL === "1" && <Analytics />}
       <RefCapture /><ChatWidget />
     </div>
   );

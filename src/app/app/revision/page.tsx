@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { todayIn, period, periodStart, fmtPeriod, fmtDate } from "@/lib/dates";
 import { PageHead } from "@/components/page";
@@ -8,7 +8,7 @@ import { reviewNextStep } from "@/lib/review-next-step";
 
 export const metadata: Metadata = { title: "Revisión del mes" };
 export default async function MonthReview() {
-  const { workspace } = await requireWorkspace(), db = getDb();
+  const { workspace } = await requireAppContext(), db = getDb();
   const today = todayIn(workspace.timezone), month = period(today), first = periodStart(month);
   const [accounts, uncategorized, overdue, incomeRules, expenseRules] = await Promise.all([
     db.account.findMany({ where: { workspaceId: workspace.id, active: true, type: { not: "CREDIT_CARD" } }, select: { id: true, name: true, currency: true, lastReconciledAt: true } }),

@@ -1,4 +1,6 @@
 "use server";
+import { requireOperationKey } from "@/server/operation-receipts";
+import { planPaymentContext } from "@/server/plan-payment-context";
 import { reportError } from "@/lib/diagnostics";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -344,7 +346,7 @@ export async function cancelDebtAction(_: FormState, fd: FormData): Promise<Form
   const { user, workspace } = await requireWorkspace();
   let saved = "";
   try {
-    const r = await cancelDebt(getDb(), workspace.id, { debtId: str(fd, "debtId"), accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), userId: user.id });
+    const r = await cancelDebt(getDb(), workspace.id, { debtId: str(fd, "debtId"), accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), userId: user.id, operationKey: requireOperationKey(fd.get("operationKey")) });
     saved = r.saved.toFixed(2);
     await audit("debt.cancelled", { userId: user.id, workspaceId: workspace.id, entity: "debt", entityId: str(fd, "debtId"), meta: { saved } });
   } catch (e) { return fail(e); }
@@ -354,7 +356,7 @@ export async function cancelDebtAction(_: FormState, fd: FormData): Promise<Form
 export async function payDebtOnAccountAction(_: FormState, fd: FormData): Promise<FormState> {
   const { user, workspace } = await requireWorkspace();
   try {
-    await payDebtOnAccount(getDb(), workspace.id, { debtId: str(fd, "debtId"), accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), userId: user.id });
+    await payDebtOnAccount(getDb(), workspace.id, { debtId: str(fd, "debtId"), accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), userId: user.id, operationKey: requireOperationKey(fd.get("operationKey")) });
   } catch (e) { return fail(e); }
   revalidatePath("/app", "layout");
   return { ok: "Pago registrado." };
@@ -368,7 +370,8 @@ export async function saveBudgetAction(_: FormState, fd: FormData): Promise<Form
     const p = str(fd, "period");
     const lines = [...fd.entries()].filter(([k]) => k.startsWith("limit:")).map(([k, v]) => ({ categoryId: k.slice(6), limit: String(v).trim() ? parseAmount(String(v)) : null, projectRemaining: fd.get(`project:${k.slice(6)}`) === "on" }));
     if (lines.some((l) => l.limit === null && fd.get(`limit:${l.categoryId}`) && String(fd.get(`limit:${l.categoryId}`)).trim())) throw new UserError("Revisá los importes: tienen que ser números.");
-    await saveBudget(getDb(), workspace.id, p, workspace.baseCurrency, lines);
+    const existing = await getDb().budget.findUnique({ where: { workspaceId_period: { workspaceId: workspace.id, period: p } }, select: { currency: true } });
+    await saveBudget(getDb(), workspace.id, p, existing?.currency ?? workspace.baseCurrency, lines);
   } catch (e) { return fail(e); }
   revalidatePath("/app", "layout");
   return { ok: "Presupuesto guardado. La proyección quedó actualizada." };
@@ -532,7 +535,7 @@ export async function grainSaleAction(_: FormState, fd: FormData): Promise<FormS
   const { user, workspace, plan } = await requireWorkspace();
   try {
     if (!(await canUse(plan, "cereal"))) throw new UserError("El módulo Agro es parte de Pro.");
-    await createGrainSale(getDb(), workspace.id, { ...grainForm(fd, workspace.baseCurrency, user.id), replacePlanned: fd.get("replacePlanned") === "on" });
+    await createGrainSale(getDb(), workspace.id, { ...grainForm(fd, workspace.baseCurrency, user.id), replacePlanned: fd.get("replacePlanned") === "on", operationKey: requireOperationKey(fd.get("operationKey")) });
   } catch (e) { return fail(e); }
   revalidatePath("/app", "layout");
   redirect(done("/app/cereal"));
@@ -721,11 +724,9 @@ export async function checkoutAction(fd: FormData) {
   const sub = await getDb().subscription.findUnique({ where: { workspaceId: workspace.id } });
   const now = new Date();
   const { publicPlan } = await import("@/server/public-plan");
-  const [agreement, lastPayment] = await Promise.all([
-    getDb().billingAgreement.findFirst({ where: { workspaceId: workspace.id, status: { not: "cancelled" } }, orderBy: { createdAt: "desc" } }),
-    getDb().invoice.findFirst({ where: { workspaceId: workspace.id }, orderBy: [{ periodStart: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }], select: { status: true } }),
-  ]);
-  const offer = publicPlan(sub, true, now, { agreement, lastPaymentStatus: lastPayment?.status });
+  const agreement = await getDb().billingAgreement.findFirst({ where: { workspaceId: workspace.id, status: { not: "cancelled" } }, orderBy: { createdAt: "desc" } });
+  const paymentContext = await planPaymentContext(getDb(), workspace.id, sub, agreement);
+  const offer = publicPlan(sub, true, now, { agreement, ...paymentContext });
   if (!offer.canChoosePlan && !(cycle === "yearly" && offer.canUpgradeAnnual)) redirect("/app/configuracion?tab=plan&yatenes=1");
   const startDate = offer.purchaseStartsAt ? new Date(offer.purchaseStartsAt) : null;
   let link: string;
@@ -896,7 +897,7 @@ export async function prepayDebtAction(_: FormState, fd: FormData): Promise<Form
   try {
     const { prepayDebt } = await import("@/server/debts");
     const mode = str(fd, "mode") === "plazo" ? "plazo" : "cuota";
-    const r = await prepayDebt(getDb(), workspace.id, { debtId: id, accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), mode, userId: user.id });
+    const r = await prepayDebt(getDb(), workspace.id, { debtId: id, accountId: str(fd, "accountId"), amount: money(fd, "amount", "el importe"), date: date(fd, "date", "la fecha"), mode, userId: user.id, operationKey: requireOperationKey(fd.get("operationKey")) });
     msg = mode === "plazo" ? `plazo:${r.before - r.installments}:${r.saved.toFixed(2)}` : `cuota:${r.nextTotal.toFixed(2)}:${r.saved.toFixed(2)}`;
     await audit("debt.prepaid", { userId: user.id, workspaceId: workspace.id, entity: "debt", entityId: id, meta: { mode, saved: r.saved.toFixed(2) } });
   } catch (e) { return fail(e); }

@@ -80,8 +80,8 @@
 /* Ingreso y registro */
 .nx.auth{min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--nx-canvas);padding-block:32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .nx .auth-card{width:100%;max-width:960px;background:var(--nx-bg);border-radius:24px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);overflow:hidden}
-.nx .auth-main{display:flex;flex-direction:column;gap:28px;padding:36px 40px 40px}
-.nx .auth-box{display:flex;flex-direction:column;gap:16px}
+.nx .auth-main{display:flex;flex-direction:column;gap:28px;padding:36px 40px 40px;min-width:0}
+.nx .auth-box{display:flex;flex-direction:column;gap:16px;min-width:0}
 .nx .auth-box form{display:flex;flex-direction:column;gap:16px}
 .nx .auth-side{margin:12px;border-radius:18px;padding:40px 36px;display:flex;flex-direction:column;justify-content:space-between;gap:28px;background:var(--ink-soft);color:var(--ink-txt)}
 .nx .auth-side-top{display:flex;flex-direction:column;gap:20px}
@@ -89,7 +89,7 @@
 .nx .auth-side ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:14px;opacity:1}
 .nx .auth-side li::before{content:none}
 .nx .auth-main{place-items:initial}
-.nx .auth-box h1{font-family:inherit;font-size:30px}
+.nx .auth-box h1{font-family:inherit;font-size:30px;max-width:100%;overflow-wrap:break-word}
 .nx .auth-side li{display:flex;gap:12px;color:var(--ink-txt);line-height:1.45}
 .nx .auth-side li svg,.nx .auth-safe svg{color:var(--ink);margin-top:1px;flex:none}
 .nx .auth-demo{background:var(--surface);color:var(--fg);border-radius:16px;padding:18px 20px;display:flex;flex-direction:column;gap:6px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
@@ -145,6 +145,7 @@
   .nx.auth{background:var(--nx-bg);padding:0;align-items:stretch}
   .nx .auth-card{grid-template-columns:minmax(0,1fr);border-radius:0}
   .nx .auth-main{padding:24px max(20px,env(safe-area-inset-right,0px)) 32px max(20px,env(safe-area-inset-left,0px))}
+  .nx .auth-box h1{font-size:26px}
   .nx .auth-side{display:none}
   .nx .hero{grid-template-columns:minmax(0,1fr);gap:12px}
   .nx .hero-r{border-left:0;padding-left:0;border-top:1px solid var(--nx-line);padding-top:8px}

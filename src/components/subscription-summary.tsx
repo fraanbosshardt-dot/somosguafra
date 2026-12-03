@@ -26,6 +26,8 @@ export function SubscriptionSummary({ view, timeZone, compact = false }: { view:
       view.canSubscribe ? <p>{view.freeUntil ? "Todavía no contrataste una suscripción. Podés elegir mensual o anual; el cobro comienza al terminar tu período gratuito." : view.coverageUntil ? "Podés contratar mensual o anual para continuar cuando termine tu acceso actual." : "Podés contratar Pro mensual o anual."}</p> :
       view.access === "granted" ? <p>Tenés Pro sin una suscripción de cobro activa.</p> : null}
     {view.canChoosePlan && view.canDiscardCheckout && <p>Podés elegir mensual o anual. Antes de cambiar de ciclo te pedimos confirmar el reemplazo de la solicitud sin completar.</p>}
+    {view.paymentProcessing && <p role="status"><b>Estamos verificando el resultado del pago.</b> No vuelvas a pagar ni descartes la solicitud mientras se actualiza. La confirmación depende de Mercado Pago.</p>}
+    {view.pendingNeedsReview && <p>Esta solicitud lleva más de un día sin completarse. Revisá la misma antes de continuar o descartala si ya no la querés. El tiempo transcurrido no cancela tu acceso ni confirma un cobro.</p>}
     {view.pendingAmount && <p>Importe de la solicitud: {new Intl.NumberFormat("es-AR", { style: "currency", currency: view.recurringCurrency }).format(Number(view.pendingAmount))} por {view.pendingCycle === "yearly" ? "año" : "mes"}.</p>}
     {view.recurringAmount && <p>Importe contratado: {new Intl.NumberFormat("es-AR", { style: "currency", currency: view.recurringCurrency }).format(Number(view.recurringAmount))} por {view.billingCycle === "yearly" ? "año" : "mes"}.</p>}
     {view.freeUntil && view.billing === "none" && <p>Si no contratás Pro, al terminar volvés a Gratis. Tus datos se conservan.</p>}

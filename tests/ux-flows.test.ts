@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({ db: undefined as PrismaClient | undefined, con
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ getDb: () => state.db }));
 vi.mock("@/lib/auth/session", () => ({ requireWorkspace: async () => state.context }));
+vi.mock("@/lib/auth/app-context", () => ({ requireAppContext: async () => state.context }));
 vi.mock("@/components/page", () => ({ PageHead: ({ title, guide }: { title: string; guide?: boolean }) => createElement("header", { "data-guide": String(guide) }, title) }));
 import { ProGate } from "@/components/pro";
 import MonthReview from "@/app/app/revision/page";

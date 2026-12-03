@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { gzipSync, gunzipSync } from "node:zlib";
 
-export type BackupSnapshot = { version: 1; takenAt: string; tables: Record<string, Record<string, unknown>[]> };
+export type BackupSnapshot = { version: 1; timestampEncoding?: "postgres-text-v1"; takenAt: string; tables: Record<string, Record<string, unknown>[]> };
 function keyFrom(value: string | undefined) {
   const key = Buffer.from(value ?? "", "base64");
   if (key.length !== 32 || key.toString("base64") !== value) throw Error("BACKUP_ENCRYPTION_KEY debe contener exactamente 32 bytes en base64. No se generó ninguna copia.");

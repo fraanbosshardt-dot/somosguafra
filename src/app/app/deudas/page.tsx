@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { debtSummary } from "@/server/financial-summaries";
 import { listDebts } from "@/server/debts";
@@ -14,7 +14,7 @@ import { DebtFormFields } from "./debt-form";
 export const metadata: Metadata = { title: "Deudas y préstamos" };
 
 export default async function Debts({ searchParams }: { searchParams: Promise<{ borrada?: string }> }) {
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const { borrada } = await searchParams;
   const db = getDb();
   const today = todayIn(workspace.timezone);

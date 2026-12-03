@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { budgetFor } from "@/server/planning";
 import { formatMoney, ZERO } from "@/lib/money";
@@ -15,12 +16,12 @@ import { MonthNavigation } from "@/components/month-navigation";
 export const metadata: Metadata = { title: "Presupuestos" };
 
 export default async function Budgets({ searchParams }: { searchParams: Promise<{ mes?: string; copiado?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const canCarry = await canUse(plan, "informes");
   const sp = await searchParams;
   const p = /^\d{4}-(0[1-9]|1[0-2])$/.test(sp.mes ?? "") ? sp.mes! : period(todayIn(workspace.timezone));
-  const cur = workspace.baseCurrency;
-  const b = await budgetFor(getDb(), workspace.id, p, cur, todayIn(workspace.timezone));
+  const b = await budgetFor(getDb(), workspace.id, p, workspace.baseCurrency, todayIn(workspace.timezone));
+  const cur = b.currency;
   const fm = (v: Parameters<typeof formatMoney>[0]) => formatMoney(v, cur);
   // "Te queda" mira solo las categorías con límite: lo que gastás en las demás no descuenta de un presupuesto que no pusiste.
   const limited = b.rows.filter((r) => r.limit);
@@ -49,6 +50,7 @@ export default async function Budgets({ searchParams }: { searchParams: Promise<
   return (
     <>
       <PageHead crumb="Planificar" title="Presupuestos" desc="Controlá tus gastos por categoría, sin confundir el límite con lo gastado." toolbar={<MonthNavigation label="Mes del presupuesto" month={p} previous={`/app/presupuestos?mes=${addMonths(p, -1)}`} next={`/app/presupuestos?mes=${addMonths(p, 1)}`} />} />
+      {cur !== workspace.baseCurrency && <p className="notice" role="status">Este presupuesto conserva sus importes en {cur}. Cambiar tu moneda principal no convierte los límites ni los gastos anteriores.</p>}
       {sp.copiado === "1" && <p className="notice g" role="status">Presupuesto copiado. Se conservaron los límites y las opciones, sin copiar gastos.</p>}
       {hasBudget ? (
         <>

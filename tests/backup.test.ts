@@ -39,3 +39,37 @@ it("restores the complete encrypted snapshot to an empty local database and refu
     expect(Number((await writer.query('SELECT COUNT(*) AS n FROM "User"')).rows[0].n)).toBe(1);
   } finally { await source.stop(); await target.stop(); }
 });
+it("rolls back restored content corruption even when row counts match", async () => {
+  const source = await startTestDb(), target = await startTestDb();
+  const client = (fixture: typeof source, corrupt = false) => ({ query: async (sql: string, values?: unknown[]) => {
+    const result = await fixture.sql.query(sql, values);
+    if (corrupt && sql.startsWith('INSERT INTO "User"')) await fixture.sql.query('UPDATE "User" SET name=$1', ["altered"]);
+    return { rows: result.rows, rowCount: result.rows.length };
+  } }) as unknown as pg.Client;
+  try {
+    await source.db.user.create({ data: { email: "content@audit.invalid", name: "Original", passwordHash: "" } });
+    await source.db.$disconnect();
+    const snapshot = await readSnapshot(client(source));
+    await expect(restoreSnapshot(client(target, true), snapshot)).rejects.toThrow("contenido restaurado de User");
+    expect(Number((await target.sql.query<{ n: number }>('SELECT COUNT(*) AS n FROM "User"')).rows[0].n)).toBe(0);
+    await expect(restoreSnapshot(client(target), snapshot)).resolves.toMatchObject({ tables: expect.any(Number) });
+  } finally { await source.stop(); await target.stop(); }
+});
+it("requires a declared source timezone for legacy ISO timestamps and preserves their wall clock", async () => {
+  const source = await startTestDb(), target = await startTestDb();
+  const client = (fixture: typeof source) => ({ query: async (sql: string, values?: unknown[]) => {
+    const result = await fixture.sql.query(sql, values); return { rows: result.rows, rowCount: result.rows.length };
+  } }) as unknown as pg.Client;
+  try {
+    const user = await source.db.user.create({ data: { email: "legacy@audit.invalid", name: "Legacy", passwordHash: "", createdAt: new Date("2026-11-30T12:00:00Z") } });
+    await source.db.$disconnect();
+    const snapshot = await readSnapshot(client(source));
+    delete snapshot.timestampEncoding;
+    snapshot.tables.User[0].createdAt = "2026-11-30T15:00:00.000Z";
+    await expect(restoreSnapshot(client(target), snapshot)).rejects.toThrow();
+    expect(Number((await target.sql.query<{ n: number }>('SELECT COUNT(*) AS n FROM "User"')).rows[0].n)).toBe(0);
+    await restoreSnapshot(client(target), snapshot, { legacyTimezone: "America/Argentina/Buenos_Aires" });
+    const row = (await target.sql.query<{ value: string }>('SELECT "createdAt"::text AS value FROM "User" WHERE id=$1', [user.id])).rows[0];
+    expect(row.value).toBe("2026-11-30 12:00:00");
+  } finally { await source.stop(); await target.stop(); }
+});

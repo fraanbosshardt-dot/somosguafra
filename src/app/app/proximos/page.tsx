@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { reviewUpcoming } from "@/lib/upcoming-review";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
 import { openObligations, type OpenItem } from "@/server/ledger";
@@ -25,7 +26,7 @@ export const metadata: Metadata = { title: "Próximos pagos y cobros" };
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
 export default async function Upcoming({ searchParams }: { searchParams: Promise<{ ver?: string; guardado?: string; listo?: string; corregido?: string; borrado?: string; elegir?: string; meses?: string; orden?: string; q?: string; coincidencias?: string }> }) {
-  const { workspace, modules, plan } = await requireWorkspace();
+  const { workspace, modules, plan } = await requireAppContext();
   const grainOn = !!modules.cereal && (await canUse(plan, "cereal"));
   const { ver, guardado, listo, corregido, borrado, elegir, meses, orden, q, coincidencias } = await searchParams;
   const cur = workspace.baseCurrency;

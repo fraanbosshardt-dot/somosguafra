@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { matchingPaid, paidSoFar, remaining } from "@/server/ledger";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
@@ -17,7 +18,7 @@ import { symbolOf } from "@/lib/countries";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const ob = await getDb().obligation.findFirst({ where: { id, workspaceId: workspace.id }, select: { direction: true } });
   return { title: ob?.direction === "RECEIVABLE" ? "Registrar cobro" : "Registrar pago" };
 }
@@ -25,7 +26,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 export default async function PayPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ corregir?: string }> }) {
   const { id } = await params;
   const { corregir } = await searchParams;
-  const { workspace, modules, plan } = await requireWorkspace();
+  const { workspace, modules, plan } = await requireAppContext();
   const db = getDb();
   const ob = await db.obligation.findFirst({ where: { id, workspaceId: workspace.id }, include: { payments: true, category: { select: { name: true } } } });
   if (!ob || ob.status === "SETTLED" || ob.status === "CANCELLED") notFound();

@@ -14,7 +14,9 @@ let listening = false;
 function show(el: HTMLElement) { el.classList.remove("pre"); el.classList.add("in"); pending.delete(el); }
 function check() {
   const h = window.innerHeight;
-  for (const el of pending) if (el.getBoundingClientRect().top < h * 0.92) show(el);
+  // Leer geometría antes de mutar clases evita alternar layout/escritura por elemento.
+  const visible = [...pending].filter(el => el.getBoundingClientRect().top < h * 0.92);
+  visible.forEach(show);
   if (!pending.size && listening) { window.removeEventListener("scroll", check); window.removeEventListener("resize", check); listening = false; }
 }
 
@@ -22,9 +24,10 @@ export function Reveal({ children, className = "", as: Tag = "div", style, tilt 
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     const el = ref.current;
+    // El CSS móvil ya anima la entrada con view-timeline; no duplicar ese trabajo.
+    if (window.matchMedia("(prefers-reduced-motion: reduce), (max-width: 900px), (pointer: coarse)").matches) return;
     if (!el || el.getBoundingClientRect().top < window.innerHeight * 0.9) return;
     el.classList.add("pre");
-    void el.offsetHeight; // fija el estado inicial antes de animar
     pending.add(el);
     if (!listening) { window.addEventListener("scroll", check, { passive: true }); window.addEventListener("resize", check); listening = true; }
     let io: IntersectionObserver | null = null;

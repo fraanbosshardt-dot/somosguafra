@@ -1,9 +1,11 @@
+import { beginOperation, finishOperation } from "./operation-receipts";
+import { manualDebtPaid } from "./debt-payment-state";
 import { lockWorkspace } from "./workspace-lock";
 // Deudas y préstamos. Cada cuota es un pendiente (Obligation) vinculado a la deuda.
 // No se inventan tasas: sin TNA, el cronograma usa el importe de cuota informado o reparte sin interés.
 import type { AmortizationSystem } from "@/generated/prisma/enums";
 import type { Db } from "./ledger";
-import { UserError } from "./ledger";
+import { assertMoneyPrecision, UserError } from "./ledger";
 import { allocate, dec, round2, ZERO, type MoneyValue } from "@/lib/money";
 import { period } from "@/lib/dates";
 import type Decimal from "decimal.js";
@@ -160,13 +162,18 @@ const extrasData = (input: DebtExtras, custom: boolean) => custom ? { vatPct: nu
   insuranceFixed: input.insuranceFixed != null && dec(input.insuranceFixed).gt(0) ? round2(input.insuranceFixed).toFixed(2) : null,
 };
 
+function checkDebtPrecision(input: Pick<DebtInput, "principal" | "installmentAmount" | "insuranceFixed" | "rows">, currency: string) {
+  for (const value of [input.principal, input.installmentAmount, input.insuranceFixed, ...(input.rows ?? []).map(r => r.total)]) if (value != null) assertMoneyPrecision(value, currency);
+}
+
 export async function createDebt(db: Db, ws: string, input: DebtInput) {
+  checkDebtPrecision(input, input.currency);
   if (!input.creditor.trim()) throw new UserError("Indicá a quién le debés.");
   const P = round2(input.principal);
   if (!P.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   const rows = scheduleFor(P, input);
   const already = Math.min(input.paidInstallments ?? 0, rows.length);
-  if (input.accountId && !(await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws } }))) throw new UserError("No encontramos esa cuenta.");
+  if (input.accountId && !await db.account.count({ where: { id: input.accountId, workspaceId: ws, active: true, currency: input.currency, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } } })) throw new UserError(`Elegí una cuenta activa de dinero en ${input.currency}, la misma moneda de la deuda.`);
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
     const debt = await tx.debt.create({
@@ -213,7 +220,7 @@ async function writeSchedule(tx: Tx, ws: string, debt: { id: string; creditor: s
 }
 
 // Todo lo que cuelga de una deuda: sus cuotas pendientes, los pagos registrados y la plata que entró.
-async function debtLinks(db: Db, ws: string, debt: { id: string; creditor: string; accountId: string | null; principal: MoneyValue; startDate: Date }) {
+async function debtLinks(db: Db | Tx, ws: string, debt: { id: string; creditor: string; accountId: string | null; principal: MoneyValue; startDate: Date }) {
   const obs = await db.obligation.findMany({ where: { workspaceId: ws, sourceType: "debt", sourceId: debt.id }, select: { id: true } });
   const obIds = obs.map((o) => o.id);
   const payments = await db.transaction.findMany({ where: { workspaceId: ws, OR: [{ obligationId: { in: obIds } }, { notes: `debt:${debt.id}`, type: { not: "DEBT_DISBURSEMENT" } }] }, select: { id: true } });
@@ -227,19 +234,20 @@ async function debtLinks(db: Db, ws: string, debt: { id: string; creditor: strin
 
 // Borrar una deuda cargada por error: se va con sus cuotas, los pagos registrados en Somos Guafra y la plata que entró.
 export async function deleteDebt(db: Db, ws: string, id: string) {
-  const debt = await db.debt.findFirst({ where: { id, workspaceId: ws } });
-  if (!debt) throw new UserError("No encontramos esa deuda.");
-  const l = await debtLinks(db, ws, debt);
-  const txIds = [...l.paymentIds, ...l.disbursementIds];
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const debt = await tx.debt.findFirst({ where: { id, workspaceId: ws } });
+    if (!debt) throw new UserError("No encontramos esa deuda.");
+    const l = await debtLinks(tx, ws, debt);
+    const txIds = [...l.paymentIds, ...l.disbursementIds];
     await tx.transaction.deleteMany({ where: { workspaceId: ws, reversalOfId: { in: txIds } } });
     await tx.transaction.deleteMany({ where: { workspaceId: ws, id: { in: txIds } } });
     await tx.debtInstallment.deleteMany({ where: { debtId: debt.id } });
     await tx.obligation.deleteMany({ where: { workspaceId: ws, id: { in: l.obIds } } });
     await tx.debt.delete({ where: { id: debt.id } });
+
+    return { payments: l.paymentIds.length };
   });
-  return { payments: l.paymentIds.length };
 }
 
 export type DebtEdit = Omit<DebtInput, "accountId" | "currency" | "userId">;
@@ -247,27 +255,25 @@ export type DebtEdit = Omit<DebtInput, "accountId" | "currency" | "userId">;
 // Editar una deuda. Sin pagos registrados en Somos Guafra, se corrige todo y el cronograma se rearma.
 // Con pagos, solo el nombre, el tipo y las notas (para cambiar condiciones: borrarla y cargarla de nuevo).
 export async function updateDebt(db: Db, ws: string, id: string, input: DebtEdit) {
-  const debt = await db.debt.findFirst({ where: { id, workspaceId: ws } });
-  if (!debt) throw new UserError("No encontramos esa deuda.");
-  if (!input.creditor.trim()) throw new UserError("Indicá a quién le debés.");
-  const l = await debtLinks(db, ws, debt);
-  const names = { creditor: input.creditor.trim(), kind: input.kind, notes: input.notes?.trim() || null };
-  if (l.paymentIds.length) {
-    await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const debt = await tx.debt.findFirst({ where: { id, workspaceId: ws } });
+    if (!debt) throw new UserError("No encontramos esa deuda.");
+    if (!input.creditor.trim()) throw new UserError("Indicá a quién le debés.");
+    const l = await debtLinks(tx, ws, debt);
+    const names = { creditor: input.creditor.trim(), kind: input.kind, notes: input.notes?.trim() || null };
+    if (l.paymentIds.length) {
       await tx.debt.update({ where: { id: debt.id }, data: names });
       // Las cuotas que faltan llevan el nombre nuevo.
       const sched = await tx.debtInstallment.findMany({ where: { debtId: debt.id, obligationId: { not: null } } });
       for (const r of sched) await tx.obligation.update({ where: { id: r.obligationId! }, data: { description: `${names.creditor} — cuota ${r.number}/${debt.installments ?? sched.length}` } });
-    });
-    return { rebuilt: false };
-  }
-  const P = round2(input.principal);
-  if (!P.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
-  const rows = scheduleFor(P, input);
-  const already = Math.min(input.paidInstallments ?? 0, rows.length);
-  await db.$transaction(async (tx) => {
-    await lockWorkspace(tx, ws);
+      return { rebuilt: false };
+    }
+    checkDebtPrecision(input, debt.currency);
+    const P = round2(input.principal);
+    if (!P.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
+    const rows = scheduleFor(P, input);
+    const already = Math.min(input.paidInstallments ?? 0, rows.length);
     await tx.debtInstallment.deleteMany({ where: { debtId: debt.id } });
     await tx.obligation.deleteMany({ where: { workspaceId: ws, id: { in: l.obIds } } });
     const updated = await tx.debt.update({
@@ -283,8 +289,9 @@ export async function updateDebt(db: Db, ws: string, id: string, input: DebtEdit
     await writeSchedule(tx, ws, updated, rows, already);
     // Si la plata había entrado en una cuenta, se corrige con el monto, la fecha y el nombre nuevos.
     if (l.disbursementIds.length) await tx.transaction.updateMany({ where: { id: { in: l.disbursementIds } }, data: { amount: P.toFixed(2), effectiveDate: input.startDate, economicPeriod: period(input.startDate), description: `Préstamo de ${names.creditor}`, notes: `debt:${debt.id}` } });
+
+    return { rebuilt: true };
   });
-  return { rebuilt: true };
 }
 
 // ¿Tiene pagos registrados en Somos Guafra? (decide qué se puede editar)
@@ -293,7 +300,7 @@ export async function debtHasPayments(db: Db, ws: string, id: string) {
   return debt ? (await debtLinks(db, ws, debt)).paymentIds.length > 0 : false;
 }
 
-export async function debtDetail(db: Db, ws: string, debtId: string) {
+export async function debtDetail(db: Db | Tx, ws: string, debtId: string) {
   const debt = await db.debt.findFirst({ where: { id: debtId, workspaceId: ws }, include: { schedule: { orderBy: { number: "asc" } } } });
   if (!debt) return null;
   const obIds = debt.schedule.map((s) => s.obligationId).filter(Boolean) as string[];
@@ -309,7 +316,7 @@ export async function debtDetail(db: Db, ws: string, debtId: string) {
   const open = rows.filter((r) => r.status === "PENDING" || r.status === "PARTIAL");
   const capitalPaid = settled.reduce((s, r) => s.plus(dec(r.capital)), ZERO);
   // Sin cronograma: lo que falta es el capital menos los pagos a cuenta registrados.
-  const manualPaid = debt.schedule.length ? ZERO : (await db.transaction.findMany({ where: { workspaceId: ws, type: "DEBT_PAYMENT", notes: `debt:${debt.id}` } })).reduce((s, t) => s.plus(dec(t.amount)), ZERO);
+  const manualPaid = debt.schedule.length ? ZERO : await manualDebtPaid(db, ws, debt.id);
   // En pagos parciales sin desglose del acreedor, estimamos capital en proporción
   // al cronograma de esa cuota. Sin interés ni cargos, descuenta exactamente lo pagado.
   const remainingCapital = debt.status !== "ACTIVE" ? ZERO : debt.schedule.length ? open.reduce((sum, r) => {
@@ -332,36 +339,49 @@ export async function listDebts(db: Db, ws: string, today: Date) {
 }
 
 // Cancelación total: se paga lo que falta de capital (más comisión, si la hay) y se cierran las cuotas futuras.
-export async function cancelDebt(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null }) {
-  const det = await debtDetail(db, ws, input.debtId);
-  if (!det) throw new UserError("No encontramos esa deuda.");
-  if (det.debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
-  const acc = await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
-  if (!acc || acc.type === "CREDIT_CARD") throw new UserError("Elegí una cuenta de dinero.");
-  if (acc.currency !== det.debt.currency) throw new UserError(`Elegí una cuenta en ${det.debt.currency}.`);
-  const amount = round2(input.amount);
-  if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
+export async function cancelDebt(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null; operationKey?: string }) {
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const receipt = await beginOperation(tx, ws, "debt.cancel", input.operationKey, [input.debtId, input.accountId, dec(input.amount).toString(), input.date.toISOString()]);
+    if (receipt?.previous) return { saved: dec(String(receipt.previous.saved)) };
+    const det = await debtDetail(tx, ws, input.debtId);
+    if (!det) throw new UserError("No encontramos esa deuda.");
+    if (det.debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
+    if (!det.remainingCapital.gt(0)) throw new UserError("Esta deuda ya no tiene capital pendiente.");
+    const acc = await tx.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
+    if (!acc || acc.type === "CREDIT_CARD") throw new UserError("Elegí una cuenta de dinero.");
+    if (acc.currency !== det.debt.currency) throw new UserError(`Elegí una cuenta en ${det.debt.currency}.`);
+    assertMoneyPrecision(input.amount, acc.currency);
+    const amount = round2(input.amount);
+    if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
     await tx.transaction.create({ data: { workspaceId: ws, accountId: acc.id, type: "DEBT_PAYMENT", direction: "OUT", amount: amount.toFixed(2), currency: acc.currency, description: `Cancelación total — ${det.debt.creditor}`, effectiveDate: input.date, economicPeriod: period(input.date), notes: `debt:${det.debt.id}`, createdById: input.userId ?? null } });
     const ids = det.open.map((r) => r.obligationId).filter(Boolean) as string[];
     if (ids.length) await tx.obligation.updateMany({ where: { id: { in: ids } }, data: { status: "CANCELLED", notes: "Cancelada por pago anticipado" } });
     await tx.debt.update({ where: { id: det.debt.id }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+    await finishOperation(tx, receipt, { saved: det.futureSum.minus(amount).toFixed(2) });
     return { saved: det.futureSum.minus(amount) };
   });
 }
 
 // Pago a cuenta de una deuda sin cronograma (por ejemplo, un préstamo de un familiar).
-export async function payDebtOnAccount(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null }) {
-  const det = await debtDetail(db, ws, input.debtId);
-  if (!det) throw new UserError("No encontramos esa deuda.");
-  if (det.debt.schedule.length) throw new UserError("Esta deuda tiene cuotas: pagá la cuota desde Próximos pagos.");
-  const acc = await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
-  if (!acc || acc.currency !== det.debt.currency) throw new UserError(`Elegí una cuenta en ${det.debt.currency}.`);
-  const amount = round2(input.amount);
-  if (!amount.gt(0) || amount.gt(det.remainingCapital)) throw new UserError(`El pago tiene que ser mayor a cero y como mucho ${det.remainingCapital.toFixed(2)}.`);
-  await db.transaction.create({ data: { workspaceId: ws, accountId: acc.id, type: "DEBT_PAYMENT", direction: "OUT", amount: amount.toFixed(2), currency: acc.currency, description: `Pago a cuenta — ${det.debt.creditor}`, effectiveDate: input.date, economicPeriod: period(input.date), notes: `debt:${det.debt.id}`, createdById: input.userId ?? null } });
-  if (amount.eq(det.remainingCapital)) await db.debt.update({ where: { id: det.debt.id }, data: { status: "PAID" } });
+export async function payDebtOnAccount(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null; operationKey?: string }) {
+  return db.$transaction(async (tx) => {
+    await lockWorkspace(tx, ws);
+    const receipt = await beginOperation(tx, ws, "debt.payment", input.operationKey, [input.debtId, input.accountId, dec(input.amount).toString(), input.date.toISOString()]);
+    if (receipt?.previous) return;
+    const det = await debtDetail(tx, ws, input.debtId);
+    if (!det) throw new UserError("No encontramos esa deuda.");
+    if (det.debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
+    if (det.debt.schedule.length) throw new UserError("Esta deuda tiene cuotas: pagá la cuota desde Próximos pagos.");
+    const acc = await tx.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
+    if (!acc || acc.type === "CREDIT_CARD" || acc.type === "INVESTMENT" || acc.currency !== det.debt.currency) throw new UserError(`Elegí una cuenta en ${det.debt.currency}.`);
+    assertMoneyPrecision(input.amount, acc.currency);
+    const amount = round2(input.amount);
+    if (!amount.gt(0) || amount.gt(det.remainingCapital)) throw new UserError(`El pago tiene que ser mayor a cero y como mucho ${det.remainingCapital.toFixed(2)}.`);
+    await tx.transaction.create({ data: { workspaceId: ws, accountId: acc.id, type: "DEBT_PAYMENT", direction: "OUT", amount: amount.toFixed(2), currency: acc.currency, description: `Pago a cuenta — ${det.debt.creditor}`, effectiveDate: input.date, economicPeriod: period(input.date), notes: `debt:${det.debt.id}`, createdById: input.userId ?? null } });
+    if (amount.eq(det.remainingCapital)) await tx.debt.update({ where: { id: det.debt.id }, data: { status: "PAID" } });
+    await finishOperation(tx, receipt, { recorded: true });
+  });
 }
 
 // ---------- Rearmar las cuotas que faltan: pago anticipado (F6) y refinanciación (F9) ----------
@@ -421,49 +441,57 @@ async function replaceOpen(tx: Tx, ws: string, debt: { id: string; creditor: str
 }
 
 // Pago anticipado de una parte: baja la cuota (mismas cuotas) o baja el plazo (misma cuota, menos cuotas).
-export async function prepayDebt(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; mode: "cuota" | "plazo"; userId?: string | null }) {
-  const det = await debtDetail(db, ws, input.debtId);
-  if (!det) throw new UserError("No encontramos esa deuda.");
-  const debt = det.debt;
-  if (debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
-  if (!det.open.length) throw new UserError("Esta deuda no tiene cuotas por pagar.");
-  const acc = await db.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
-  if (!acc || acc.type === "CREDIT_CARD") throw new UserError("Elegí una cuenta de dinero.");
-  if (acc.currency !== debt.currency) throw new UserError(`Elegí una cuenta en ${debt.currency}.`);
-  const amount = round2(input.amount);
-  if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
-  if (amount.gte(det.remainingCapital)) throw new UserError("Con ese importe la cancelás entera: usá «Cancelar total».");
-  const P = det.remainingCapital.minus(amount);
-  const i = monthlyRate(debt, debt.schedule);
-  const first = det.open[0];
-  const pure = input.mode === "plazo" && debt.system !== "AMERICAN"
-    ? reshapeTerm(P, i, { capital: dec(first.capital), interest: dec(first.interest) }, debt.system, first.dueDate)
-    : reshapeCount(P, i, det.open.length, debt.system, first.dueDate);
-  const rows = withExtras(pure, P, debt);
-  const newSum = rows.reduce((s, r) => s.plus(r.total), ZERO);
-  await db.$transaction(async (tx) => {
+export async function prepayDebt(db: Db, ws: string, input: { debtId: string; accountId: string; amount: MoneyValue; date: Date; mode: "cuota" | "plazo"; userId?: string | null; operationKey?: string }) {
+  return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const receipt = await beginOperation(tx, ws, "debt.prepay", input.operationKey, [input.debtId, input.accountId, dec(input.amount).toString(), input.date.toISOString(), input.mode]);
+    if (receipt?.previous) return { saved: dec(String(receipt.previous.saved)), nextTotal: dec(String(receipt.previous.nextTotal)), installments: Number(receipt.previous.installments), before: Number(receipt.previous.before) };
+    const det = await debtDetail(tx, ws, input.debtId);
+    if (!det) throw new UserError("No encontramos esa deuda.");
+    const debt = det.debt;
+    if (debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
+    if (!det.open.length) throw new UserError("Esta deuda no tiene cuotas por pagar.");
+    const acc = await tx.account.findFirst({ where: { id: input.accountId, workspaceId: ws, active: true } });
+    if (!acc || acc.type === "CREDIT_CARD") throw new UserError("Elegí una cuenta de dinero.");
+    if (acc.currency !== debt.currency) throw new UserError(`Elegí una cuenta en ${debt.currency}.`);
+    assertMoneyPrecision(input.amount, acc.currency);
+    const amount = round2(input.amount);
+    if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
+    if (amount.gte(det.remainingCapital)) throw new UserError("Con ese importe la cancelás entera: usá «Cancelar total».");
+    const P = det.remainingCapital.minus(amount);
+    const i = monthlyRate(debt, debt.schedule);
+    const first = det.open[0];
+    const pure = input.mode === "plazo" && debt.system !== "AMERICAN"
+      ? reshapeTerm(P, i, { capital: dec(first.capital), interest: dec(first.interest) }, debt.system, first.dueDate)
+      : reshapeCount(P, i, det.open.length, debt.system, first.dueDate);
+    const rows = withExtras(pure, P, debt);
+    const newSum = rows.reduce((s, r) => s.plus(r.total), ZERO);
     await tx.transaction.create({ data: { workspaceId: ws, accountId: acc.id, type: "DEBT_PAYMENT", direction: "OUT", amount: amount.toFixed(2), currency: acc.currency, description: `Pago anticipado — ${debt.creditor}`, effectiveDate: input.date, economicPeriod: period(input.date), notes: `debt:${debt.id}`, createdById: input.userId ?? null } });
     await replaceOpen(tx, ws, debt, det, rows);
+
+    await finishOperation(tx, receipt, { saved: det.futureSum.minus(amount).minus(newSum).toFixed(2), installments: rows.length, before: det.open.length, nextTotal: (rows[0]?.total ?? ZERO).toFixed(2) });
+    return { saved: det.futureSum.minus(amount).minus(newSum), installments: rows.length, before: det.open.length, nextTotal: rows[0]?.total ?? ZERO };
   });
-  return { saved: det.futureSum.minus(amount).minus(newSum), installments: rows.length, before: det.open.length, nextTotal: rows[0]?.total ?? ZERO };
 }
 
 // Refinanciar: las cuotas que faltan se rearman con condiciones nuevas, sin perder lo pagado.
 export async function refinanceDebt(db: Db, ws: string, input: { debtId: string; principal?: MoneyValue | null; installments: number; tna?: MoneyValue | null; installmentAmount?: MoneyValue | null; firstDue: Date; date: Date }) {
-  const det = await debtDetail(db, ws, input.debtId);
-  if (!det) throw new UserError("No encontramos esa deuda.");
-  const debt = det.debt;
-  if (debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
-  if (!det.open.length) throw new UserError("Esta deuda no tiene cuotas por pagar.");
-  const P = input.principal != null && round2(input.principal).gt(0) ? round2(input.principal) : det.remainingCapital;
-  const system: AmortizationSystem = input.tna || input.installmentAmount ? "FRENCH" : "NO_INTEREST";
-  const rows = buildSchedule({ system, principal: P, installments: input.installments, tna: input.tna, installmentAmount: input.installmentAmount, firstDue: input.firstDue, extras: debt });
-  const note = `Refinanciado el ${input.date.toISOString().slice(0, 10)}: ${P.toFixed(2)} en ${rows.length} cuotas.`;
-  await db.$transaction(async (tx) => {
+  return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    const det = await debtDetail(tx, ws, input.debtId);
+    if (!det) throw new UserError("No encontramos esa deuda.");
+    const debt = det.debt;
+    if (debt.status !== "ACTIVE") throw new UserError("Esa deuda ya está cerrada.");
+    if (!det.open.length) throw new UserError("Esta deuda no tiene cuotas por pagar.");
+    if (input.principal != null) assertMoneyPrecision(input.principal, debt.currency);
+    if (input.installmentAmount != null) assertMoneyPrecision(input.installmentAmount, debt.currency);
+    const P = input.principal != null && round2(input.principal).gt(0) ? round2(input.principal) : det.remainingCapital;
+    const system: AmortizationSystem = input.tna || input.installmentAmount ? "FRENCH" : "NO_INTEREST";
+    const rows = buildSchedule({ system, principal: P, installments: input.installments, tna: input.tna, installmentAmount: input.installmentAmount, firstDue: input.firstDue, extras: debt });
+    const note = `Refinanciado el ${input.date.toISOString().slice(0, 10)}: ${P.toFixed(2)} en ${rows.length} cuotas.`;
     await replaceOpen(tx, ws, debt, det, rows);
     await tx.debt.update({ where: { id: debt.id }, data: { system, tna: input.tna != null ? dec(input.tna).toFixed(4) : null, installmentAmount: input.installmentAmount != null ? round2(input.installmentAmount).toFixed(2) : null, notes: [debt.notes, note].filter(Boolean).join(" · ").slice(0, 500) } });
+
+    return { installments: rows.length, nextTotal: rows[0]?.total ?? ZERO, total: rows.reduce((s, r) => s.plus(r.total), ZERO) };
   });
-  return { installments: rows.length, nextTotal: rows[0]?.total ?? ZERO, total: rows.reduce((s, r) => s.plus(r.total), ZERO) };
 }

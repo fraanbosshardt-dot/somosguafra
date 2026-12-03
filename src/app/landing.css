@@ -263,7 +263,25 @@
 .site .lp-nav .lp-cta-top .btn.pri{background:var(--np);border-color:var(--np);color:var(--npt)}
 .site .lp-nav .lp-cta-top .btn.pri:hover{filter:brightness(1.08)}
 .site .lp-nav .wordmark{color:var(--logo-dark)!important}
-@media (max-width:600px){.site .lp-nav .lp-navin{padding-left:14px}.site .lp-nav .lp-cta-top .btn.ghost{display:none}}
+.site .lp-nav .lp-mobile-toggle,.site .lp-nav .lp-mobile-menu{display:none}
+@media (max-width:900px){
+  .site .lp-nav .lp-mobile-toggle{display:grid}
+  .site .lp-nav .lp-mobile-menu{pointer-events:auto;display:flex;flex-direction:column;gap:12px;position:absolute;left:12px;right:12px;top:calc(100% + 8px);margin-inline:auto;max-width:520px;max-height:calc(100dvh - 110px);overflow-y:auto;padding:12px;border:1px solid #dce5df;border-radius:22px;background:#fff;color:#16493A;box-shadow:0 16px 40px rgba(4,12,9,.18)}
+  .lp-mobile-sections{display:grid;gap:4px}
+  .lp-mobile-sections a{display:flex;align-items:center;min-height:44px;padding:8px 14px;border-radius:12px;color:#16493A;text-decoration:none}
+  .lp-mobile-sections a:hover{background:#eef5f0}
+  .lp-mobile-account{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;border-top:1px solid #dce5df;padding-top:12px}
+  .site .lp-nav .lp-mobile-account .btn{min-height:44px;color:#16493A;border-color:#c8d7cd}
+  .site .lp-nav .lp-mobile-account .btn.pri{color:#fff;background:#16493A;border-color:#16493A}
+  .site .lp-nav .lp-mobile-menu a:focus-visible{outline:2px solid #16493A;outline-offset:2px}
+}
+@media (max-width:600px){
+  .site .lp-nav .lp-navin{padding:0 8px 0 12px;gap:8px}
+  .site .lp-nav .lp-cta-top{gap:4px}
+  .site .lp-nav .lp-cta-top>.lp-auth-desktop{display:none}
+  .site .lp-nav .ibtn{width:44px;height:44px;flex-shrink:0}
+}
+@media (max-width:360px){.site .lp-nav .lp-brand{gap:6px}.site .lp-nav .lp-brand b{font-size:18px}.site .lp-nav .brand-mark{width:28px;height:28px}}
 
 /* "Todo en un lugar" en una sola línea */
 .lx-strip .ws-w{display:block;overflow:hidden;padding-block:20px}
@@ -718,9 +736,8 @@
    si el teléfono no lo soporta, se ven quietas pero siempre visibles. */
 @keyframes lx-up{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
 @media (max-width:900px) and (prefers-reduced-motion:no-preference),(pointer:coarse) and (prefers-reduced-motion:no-preference){
-  .lx-dark .lx-h1 .lx-line{animation:lx-up .5s cubic-bezier(.2,.7,.2,1) both!important;opacity:1}
-  .lx-dark .lx-h1 em.lx-line{animation-delay:.08s!important}
-  .lx-dark .ws-lead{animation:lx-up .5s .14s cubic-bezier(.2,.7,.2,1) both!important}
+  /* El título y el párrafo son contenido principal: visibles sin esperar la entrada. */
+  .lx-dark .lx-h1 .lx-line,.lx-dark .lx-h1 em.lx-line,.lx-dark .ws-lead{animation:none!important;opacity:1;transform:none}
   .lx-hero-c .lx-ctas{animation:lx-up .5s .2s cubic-bezier(.2,.7,.2,1) both!important}
   .lx-hero-c .lx-news{animation:lx-up .45s cubic-bezier(.2,.7,.2,1) both}
   @supports (animation-timeline: view()){
@@ -733,3 +750,6 @@
 .checkout-yearly{background:none;border:0;padding:0;text-align:center;font:inherit;font-size:14px;cursor:pointer}
 .landing-checkout-form{display:contents}
 .landing-checkout-form>button{cursor:pointer;font:inherit}
+
+/* Aclaración de alcance de la comparación, separada de las celdas. */
+.lx-vs-note{margin:0;padding:16px 20px;border-top:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--muted)}

@@ -26,14 +26,14 @@ const CHECK = svg("M5 12l5 5L20 7");
 
 const STRIP = ["Pesos y dólares", "Tarjetas en cuotas", "Préstamos", "Servicios y alquiler", "Sueldo o cobros variables", "Ventas de cereal", "Objetivos de ahorro"];
 
-// Planilla, app del banco y Somos Guafra (la última columna siempre es "sí").
+// Comparación orientativa: la proyección depende de lo que se carga o importa.
 const VS: [string, string, string, string][] = [
-  ["Todas tus cuentas y tarjetas juntas", "A mano", "Solo las de ese banco", "Sí"],
-  ["Cuotas repartidas mes a mes", "A mano", "Solo esa tarjeta", "Solas"],
-  ["Cuánto podés gastar hasta el cobro", "No", "No", "Sí"],
-  ["Avisos antes de que un mes quede en rojo", "No", "No", "Sí"],
-  ["Cómo vienen los próximos meses", "Con fórmulas", "No", "Sí"],
-  ["Pesos y dólares juntos", "Con fórmulas", "Por separado", "Sí"],
+  ["Todas tus cuentas y tarjetas juntas", "Con tu carga", "Varía", "En una vista"],
+  ["Cuotas repartidas mes a mes", "Con fórmulas", "Varía", "Al cargarlas"],
+  ["Cuánto podés gastar hasta el cobro", "Con cálculos", "Varía", "Con tus datos"],
+  ["Avisos antes de que un mes quede en rojo", "Con reglas", "Varía", "Con tus datos"],
+  ["Cómo vienen los próximos meses", "Con fórmulas", "Varía", "Integrado"],
+  ["Pesos y dólares juntos", "Con fórmulas", "Varía", "Juntos"],
 ];
 const SAFE: [React.ReactNode, string, string][] = [
   [svg("M6 10V7a6 6 0 0 1 12 0v3M5 10h14v11H5z"), "Sin claves del banco", "No nos conectamos a tu banco ni te pedimos sus contraseñas. Nunca."],
@@ -240,12 +240,13 @@ export default async function Landing() {
       {/* Planilla vs Somos Guafra */}
       <section className="ws-soft">
         <div className="ws-w ws-sec lx-two">
-          <Reveal className="lx-two-copy"><p className="ws-eyebrow">Por qué {N}</p><h2 className="ws-h2">La planilla te muestra el pasado. {N} te muestra lo que viene.</h2><p className="ws-lead">Una planilla depende de que te acuerdes de todo, y la app del banco solo ve lo suyo. {N} junta todo, repite tus pagos fijos, reparte las cuotas y te avisa antes de que un mes quede en rojo.</p></Reveal>
+          <Reveal className="lx-two-copy"><p className="ws-eyebrow">Por qué {N}</p><h2 className="ws-h2">Planificá sin armar una planilla desde cero.</h2><p className="ws-lead">Reuní lo que cargás o importás en una sola vista. Programá pagos fijos, distribuí cuotas y revisá cómo vienen los próximos meses antes de decidir.</p></Reveal>
           <Reveal className="lx-vs">
             <table>
               <thead><tr><th scope="col"><span className="sr-only">Qué</span></th><th scope="col">Planilla</th><th scope="col">App del banco</th><th scope="col" className="lx-vs-g"><span className="lx-vs-brand"><LogoMark className="lx-vs-mark" /><span>{N.toLowerCase().replace(/\s/g, "")}</span></span></th></tr></thead>
               <tbody>{VS.map(([t, x, b, g], i) => <tr key={t} style={{ "--r": i } as React.CSSProperties}><th scope="row">{t}</th><td>{x === "No" ? <span className="lx-no">✕<span className="sr-only">No</span></span> : x}</td><td>{b === "No" ? <span className="lx-no">✕<span className="sr-only">No</span></span> : b}</td><td className="lx-vs-g"><span className="lx-yes"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength={1} d="M5 12l5 5L20 7" /></svg>{g}</span></td></tr>)}</tbody>
             </table>
+            <p className="lx-vs-note">Las opciones de cada banco y planilla varían. En {N}, los cálculos dependen de los datos que cargás o importás; no hay conexión automática con tu banco.</p>
           </Reveal>
         </div>
       </section>

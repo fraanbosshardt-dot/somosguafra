@@ -93,5 +93,5 @@ Las pruebas de recurrencias, tarjetas y cancelación anticipada están en tests/
 ## 9. Despliegue
 
 - **Base de datos (Railway):** crear un servicio PostgreSQL y copiar su `DATABASE_URL`.
-- **App (Vercel):** importar el repositorio y cargar las variables `DATABASE_URL`, `AUTH_SECRET` y `APP_URL`. El script `vercel-build` genera el cliente, aplica las migraciones (`prisma migrate deploy`) y compila.
+- **App (Vercel):** importar el repositorio y cargar las variables `DATABASE_URL`, `AUTH_SECRET` y `APP_URL` sólo en el entorno correspondiente. `vercel-build` ya no aplica migraciones: verifica su estado, genera el cliente y compila. Una migración pendiente, divergente o inaccesible detiene la compilación. Aplicar migraciones es un paso separado del release, después de respaldo, revisión y autorización. Las vistas previas se omiten por defecto hasta contar con base, secretos e integraciones aisladas; la política también bloquea un build forzado de preview. Los despliegues Git productivos provienen de `main`; `npm run build` sigue disponible para desarrollo y CI con datos ficticios. Ver `docs/despliegue-controlado-local-20261125.md` antes de publicar estos cambios.
 - **Salud:** `GET /api/health` responde `{ ok: true, db: "up" }` cuando la base está conectada.

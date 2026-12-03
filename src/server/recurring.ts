@@ -1,9 +1,10 @@
-import { lockWorkspace } from "./workspace-lock";
+import { lockWorkspace, type DataClient } from "./workspace-lock";
 import { REPLACED_GRAIN } from "@/lib/grain-markers";
 // Reglas recurrentes: generan pendientes (Obligation) sin duplicar y sin tocar el pasado.
 import type { Frequency, ObligationDirection, WeekendRule } from "@/generated/prisma/enums";
+import type { Prisma } from "@/generated/prisma/client";
 import type { Db } from "./ledger";
-import { UserError } from "./ledger";
+import { assertMoneyPrecision, UserError } from "./ledger";
 import { dec, round2, type MoneyValue } from "@/lib/money";
 import { period } from "@/lib/dates";
 
@@ -67,30 +68,25 @@ export function amountFor(rule: { amount: MoneyValue; increasePct?: MoneyValue |
 // Crea los pendientes de las reglas hasta "until". Es idempotente: la clave (regla, fecha) es única.
 export async function materialize(db: Db, ws: string, until: Date) {
   return db.$transaction(async tx => {
-  await lockWorkspace(tx, ws);
-  const rules = await tx.recurringRule.findMany({ where: { workspaceId: ws, pausedAt: null, startDate: { lte: until } } });
-  let created = 0;
-  for (const r of rules) {
-    const dates = occurrences(r, r.startDate, until);
-    if (!dates.length) continue;
-    const res = await tx.obligation.createMany({
-      skipDuplicates: true,
-      data: dates.map((d) => ({
-        workspaceId: ws,
-        direction: r.direction,
-        description: r.description,
-        amount: amountFor(r, d).toFixed(2),
-        currency: r.currency,
-        categoryId: r.categoryId,
-        dueDate: applyWeekend(d, r.weekendRule),
-        occurrenceDate: d,
-        economicPeriod: period(d),
-        recurringRuleId: r.id,
-      })),
-    });
-    created += res.count;
-  }
-  return created;
+    await lockWorkspace(tx, ws);
+    const rules = await tx.recurringRule.findMany({ where: { workspaceId: ws, pausedAt: null, startDate: { lte: until } } });
+    let created = 0;
+    const batch: Prisma.ObligationCreateManyInput[] = [];
+    const flush = async () => {
+      if (!batch.length) return;
+      const result = await tx.obligation.createMany({ data: batch, skipDuplicates: true });
+      created += result.count;
+      batch.length = 0;
+    };
+    for (const r of rules) {
+      for (const d of occurrences(r, r.startDate, until)) {
+        batch.push({ workspaceId: ws, direction: r.direction, description: r.description, amount: amountFor(r, d).toFixed(2), currency: r.currency, categoryId: r.categoryId, dueDate: applyWeekend(d, r.weekendRule), occurrenceDate: d, economicPeriod: period(d), recurringRuleId: r.id });
+        // Memoria y cantidad de parámetros acotadas sin una escritura por regla.
+        if (batch.length === 500) await flush();
+      }
+    }
+    await flush();
+    return created;
   });
 }
 
@@ -113,11 +109,13 @@ export type RuleInput = {
 };
 
 export async function createRule(db: Db, ws: string, input: RuleInput) {
+  assertMoneyPrecision(input.amount, input.currency);
   if (!input.description.trim()) throw new UserError("Falta el concepto.");
   if (!round2(input.amount).gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   if (input.endDate && input.endDate < input.startDate) throw new UserError("La fecha de fin es anterior al inicio.");
   if (input.dayOfMonth != null && (input.dayOfMonth < 1 || input.dayOfMonth > 31)) throw new UserError("El día del mes tiene que estar entre 1 y 31.");
-  if (input.categoryId && !(await db.category.findFirst({ where: { id: input.categoryId, workspaceId: ws } }))) throw new UserError("No encontramos esa categoría.");
+  if (input.accountId && !await db.account.count({ where: { id: input.accountId, workspaceId: ws, active: true, currency: input.currency, type: { not: "CREDIT_CARD" } } })) throw new UserError("Elegí una cuenta activa de tu espacio y de la misma moneda.");
+  if (input.categoryId && !await db.category.count({ where: { id: input.categoryId, workspaceId: ws, archived: false, kind: input.direction === "PAYABLE" ? "EXPENSE" : "INCOME" } })) throw new UserError("Elegí una categoría del mismo tipo de pago o cobro.");
   return db.recurringRule.create({
     data: {
       workspaceId: ws,
@@ -154,6 +152,7 @@ export async function changeRuleFrom(db: Db, ws: string, ruleId: string, from: D
     await lockWorkspace(tx, ws);
     const r = await tx.recurringRule.findFirst({ where: { id: ruleId, workspaceId: ws } });
     if (!r) throw new UserError("No encontramos esa regla.");
+    if (changes.amount != null) assertMoneyPrecision(changes.amount, r.currency);
     if (await tx.recurringRule.count({ where: { workspaceId: ws, previousVersionId: r.id } })) throw new UserError("Esta regla ya tiene una versión nueva. Actualizá la pantalla antes de editar.");
     if (!Number.isFinite(from.getTime()) || (r.endDate && from > r.endDate)) throw new UserError("Elegí una fecha dentro de la vigencia de esta regla.");
     if (changes.amount != null && !round2(changes.amount).gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
@@ -162,7 +161,8 @@ export async function changeRuleFrom(db: Db, ws: string, ruleId: string, from: D
     if (changes.dayOfMonth != null && (!Number.isInteger(changes.dayOfMonth) || changes.dayOfMonth < 1 || changes.dayOfMonth > 31)) throw new UserError("El día del mes va del 1 al 31.");
     if (changes.endDate && changes.endDate < from) throw new UserError("La fecha de fin es anterior al cambio.");
     if (changes.accountId && !await tx.account.count({ where: { id: changes.accountId, workspaceId: ws, active: true, currency: r.currency, type: { not: "CREDIT_CARD" } } })) throw new UserError("Elegí una cuenta activa de la misma moneda.");
-    if (changes.categoryId && !await tx.category.count({ where: { id: changes.categoryId, workspaceId: ws } })) throw new UserError("No encontramos esa categoría.");
+    const categoryId = changes.categoryId !== undefined ? changes.categoryId : r.categoryId;
+    if (categoryId && (changes.categoryId !== undefined || changes.direction !== undefined) && !await tx.category.count({ where: { id: categoryId, workspaceId: ws, archived: false, kind: (changes.direction ?? r.direction) === "PAYABLE" ? "EXPENSE" : "INCOME" } })) throw new UserError("Elegí una categoría activa del mismo tipo de pago o cobro.");
     // Una ocurrencia ya confirmada no se puede generar otra vez bajo la versión nueva.
     const coveredGrain = options.coveredGrain && r.direction === "RECEIVABLE" && r.variableAmount && r.description === "Venta de cereal (estimada)";
     if (await tx.obligation.count({ where: { workspaceId: ws, recurringRuleId: r.id, occurrenceDate: { gte: from }, OR: [{ status: { in: ["SETTLED", "PARTIAL"] } }, { status: "CANCELLED", ...(coveredGrain ? { OR: [{ notes: null }, { notes: { not: REPLACED_GRAIN } }] } : {}) }, { payments: { some: {} } }] } })) throw new UserError("Hay ocurrencias confirmadas desde esa fecha. Elegí una fecha posterior para conservarlas sin duplicarlas.");
@@ -258,7 +258,7 @@ export async function projectedItems(db: Db, ws: string, from: Date, to: Date): 
 }
 
 // Convierte un proyectado en un pendiente de verdad (para pagarlo por adelantado o cancelarlo). Devuelve su id.
-export async function materializeOccurrence(db: Db, ws: string, ruleId: string, occurrence: Date) {
+export async function materializeOccurrence(db: DataClient, ws: string, ruleId: string, occurrence: Date) {
   const r = await db.recurringRule.findFirst({ where: { id: ruleId, workspaceId: ws } });
   if (!r) throw new UserError("No encontramos ese pago que se repite.");
   const valid = occurrences(r, occurrence, occurrence).some((d) => d.getTime() === occurrence.getTime());

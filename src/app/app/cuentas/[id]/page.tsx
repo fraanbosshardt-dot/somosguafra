@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { requireWorkspace } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { accountBalances } from "@/server/ledger";
 import { accountActivity } from "@/server/financial-summaries";
@@ -39,7 +39,7 @@ function BalanceLine({ data, currency }: { data: { label: string; value: number 
 
 export default async function AccountDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ pagina?: string }> }) {
   const { id } = await params;
-  const { workspace } = await requireWorkspace();
+  const { workspace } = await requireAppContext();
   const db = getDb();
   const a = await db.account.findFirst({ where: { id, workspaceId: workspace.id } });
   if (!a) notFound();
@@ -67,22 +67,6 @@ export default async function AccountDetail({ params, searchParams }: { params: 
           <div className="hrow"><span>Saldo inicial</span><b>{formatMoney(a.initialBalance, a.currency)} <span className="mut" style={{ fontWeight: 400 }}>· {fmtDate(a.initialDate)}</span></b></div>
         </div>
       </div>
-      {hist.length > 2 && (
-        <div className="card">
-          <div className="chead"><h3>Cómo fue el saldo</h3><span className="sub">Al cierre de cada mes</span></div>
-          <BalanceLine data={hist} currency={a.currency} />
-        </div>
-      )}
-      <div className="card">
-        <div className="chead"><h3>Movimientos</h3><span className="sub">{activity.total} movimientos · Página {activity.page} de {activity.pages}</span></div>
-        {mv.length ? <div className="list">{mv.map((t) => (
-          <Link className="li" key={t.id} href={`/app/movimientos/${t.id}`} style={{ color: "inherit", ...(t.reversedBy || t.reversalOfId ? { opacity: 0.6 } : {}) }}>
-            <div className="dchip"><b>{t.effectiveDate.getUTCDate()}</b><span>{fmtDayMonth(t.effectiveDate).split(" ")[1]}</span></div>
-            <div className="grow"><div className="t">{t.description}</div><div className="s">{t.category?.name ?? (t.type === "TRANSFER" ? "Entre tus cuentas" : t.type === "ADJUSTMENT" ? "Corrección de saldo" : "Sin categoría")}</div></div>
-            <b className={`num ${t.direction === "IN" ? "pos" : ""}`}>{formatMoney(t.direction === "IN" ? t.amount : t.amount.neg(), a.currency, { sign: true })}</b>
-          </Link>))}</div> : <Empty>Todavía no hay movimientos en esta cuenta.</Empty>}
-      </div>
-      {activity.pages > 1 && <nav className="acts" aria-label="Páginas de movimientos">{activity.page > 1 && <Link className="btn" href={`/app/cuentas/${a.id}?pagina=${activity.page - 1}`}>Anterior</Link>}{activity.page < activity.pages && <Link className="btn" href={`/app/cuentas/${a.id}?pagina=${activity.page + 1}`}>Siguiente</Link>}</nav>}
       <div className="card">
         <details className="more" open={bal.isNegative() && a.type !== "INVESTMENT"}><summary>¿No coincide con tu banco? Corregir el saldo</summary>
           <ActionForm action={reconcileAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 520 }}>
@@ -103,6 +87,23 @@ export default async function AccountDetail({ params, searchParams }: { params: 
           <form action={toggleAccountAction} style={{ marginTop: 10 }}><input type="hidden" name="id" value={a.id} />{a.active ? <ConfirmSubmit className="btn ghost" question={`¿Desactivar ${a.name}? Deja de aparecer para cargar movimientos y no suma en tus saldos. Sus movimientos quedan y la podés reactivar cuando quieras.`} yes="Sí, desactivar">Desactivar cuenta</ConfirmSubmit> : <button className="btn" type="submit">Reactivar cuenta</button>}</form>
         </details>
       </div>
+      {hist.length > 2 && (
+        <div className="card">
+          <div className="chead"><h3>Cómo fue el saldo</h3><span className="sub">Al cierre de cada mes</span></div>
+          <BalanceLine data={hist} currency={a.currency} />
+        </div>
+      )}
+      <div className="card">
+        <div className="chead"><h3>Movimientos</h3><span className="sub">{activity.total} movimientos · Página {activity.page} de {activity.pages}</span></div>
+        {mv.length ? <div className="list">{mv.map((t) => (
+          <Link className="li" key={t.id} href={`/app/movimientos/${t.id}`} style={{ color: "inherit", ...(t.reversedBy || t.reversalOfId ? { opacity: 0.6 } : {}) }}>
+            <div className="dchip"><b>{t.effectiveDate.getUTCDate()}</b><span>{fmtDayMonth(t.effectiveDate).split(" ")[1]}</span></div>
+            <div className="grow"><div className="t">{t.description}</div><div className="s">{t.category?.name ?? (t.type === "TRANSFER" ? "Entre tus cuentas" : t.type === "ADJUSTMENT" ? "Corrección de saldo" : "Sin categoría")}</div></div>
+            <b className={`num ${t.direction === "IN" ? "pos" : ""}`}>{formatMoney(t.direction === "IN" ? t.amount : t.amount.neg(), a.currency, { sign: true })}</b>
+          </Link>))}</div> : <Empty>Todavía no hay movimientos en esta cuenta.</Empty>}
+      </div>
+      {activity.pages > 1 && <nav className="acts" aria-label="Páginas de movimientos">{activity.page > 1 && <Link className="btn" href={`/app/cuentas/${a.id}?pagina=${activity.page - 1}`}>Anterior</Link>}{activity.page < activity.pages && <Link className="btn" href={`/app/cuentas/${a.id}?pagina=${activity.page + 1}`}>Siguiente</Link>}</nav>}
+
     </>
   );
 }

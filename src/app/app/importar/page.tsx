@@ -1,7 +1,8 @@
 import { ImportForm } from "./import-form";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { pageNumber } from "@/lib/pagination";
 import { fmtDate } from "@/lib/dates";
@@ -12,7 +13,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 export const metadata: Metadata = { title: "Importar y exportar" };
 
 export default async function ImportExport({ searchParams }: { searchParams: Promise<{ ok?: string; pagina?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const pro = await canUse(plan, "informes");
   const sp = await searchParams;
   const db = getDb();

@@ -2,7 +2,8 @@ import { experienceFrom } from "@/lib/experience";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
-import { canUse, requireWorkspace } from "@/lib/auth/session";
+import { canUse } from "@/lib/auth/session";
+import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { isoDate, todayIn } from "@/lib/dates";
 import { PageHead } from "@/components/page";
@@ -11,7 +12,7 @@ import { MovementForm } from "./movement-form";
 export const metadata: Metadata = { title: "Nuevo movimiento" };
 
 export default async function NewMovement({ searchParams }: { searchParams: Promise<{ tipo?: string; cuenta?: string; estado?: string; similar?: string }> }) {
-  const { workspace, plan } = await requireWorkspace();
+  const { workspace, plan } = await requireAppContext();
   const sp = await searchParams;
   const db = getDb();
   const cards = await db.creditCard.findMany({ where: { workspaceId: workspace.id, active: true, parentId: null }, select: { id: true, name: true, issuer: true } });
