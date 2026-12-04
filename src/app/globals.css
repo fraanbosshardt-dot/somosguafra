@@ -1486,8 +1486,13 @@ input[list]{appearance:none;-webkit-appearance:none}
 .goal-contribution-input>span{flex:none;font-size:12px;color:var(--muted);white-space:nowrap}
 .goal-contribution-input>span:first-child{font-weight:600}
 .goal-contribution-field .goal-contribution-input input{flex:1;min-width:0;width:100%;min-height:50px;padding:10px 0;border:0;background:transparent;border-radius:0;font-size:18px;font-weight:500;font-variant-numeric:tabular-nums}
-.goal-contribution-field .goal-contribution-input input:focus{border:0;box-shadow:none;outline:none}
-.goal-contribution-input:focus-within{border-color:var(--ink);box-shadow:0 0 0 2px var(--ink-soft)}
+.goal-contribution-field .goal-contribution-input input[type=number]:focus{border:0;box-shadow:none;outline:none}
+.goal-contribution-input:focus-within{border-color:var(--muted);box-shadow:none}
 .goal-sim-row .goal-contribution-save{min-height:52px}
 .goal-edit-form input[name=monthly],.goal-create-form input[name=monthly]{min-height:48px;border-radius:12px;font-size:16px}
 @media(max-width:640px){.goal-sim-row .goal-contribution-field{flex-basis:100%;max-width:none}.goal-sim-row .goal-contribution-save{width:100%}}
+
+/* Los radios no heredan la altura ni el halo de los campos de texto. */
+.field .paych input[type=radio]{width:18px;height:18px;min-height:0;padding:0;border-radius:50%}
+.field .paych input[type=radio]:focus{box-shadow:none}
+.field .paych input[type=radio]:focus-visible{outline:2px solid var(--muted);outline-offset:3px;border-radius:50%}
