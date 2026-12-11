@@ -5,7 +5,8 @@ import { canUse } from "@/lib/auth/session";
 import { requireAppContext } from "@/lib/auth/app-context";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
-import { openObligations, type OpenItem } from "@/server/ledger";
+import { dashboard, openObligations, type OpenItem } from "@/server/ledger";
+import { currentSpendable } from "@/server/spendable";
 import { formatMoney, ZERO } from "@/lib/money";
 import { addMonths, fmtDayMonth, fmtPeriod, period, periodEnd, todayIn } from "@/lib/dates";
 import { PageHead, Tabs } from "@/components/page";
@@ -36,7 +37,15 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
   // Por defecto, este mes y los 2 que siguen (carga rápido); con "Ver 12 meses", el año entero.
   const all12 = meses === "12";
   const horizon = periodEnd(addMonths(thisMonth, all12 ? 12 : 2));
-  const [all, projRaw, accounts] = await Promise.all([openObligations(getDb(), workspace.id, today, { until: horizon }), projectedItems(getDb(), workspace.id, today, horizon), getDb().account.findMany({ where: { workspaceId: workspace.id, active: true, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }], select: { id: true, name: true, currency: true } })]);
+  const db = getDb();
+  const openRequest = openObligations(db, workspace.id, today);
+  const [open, projRaw, balances] = await Promise.all([
+    openRequest, projectedItems(db, workspace.id, today, horizon),
+    dashboard(db, workspace.id, cur, today, openRequest),
+  ]);
+  const all = open.filter((o) => o.dueDate <= horizon);
+  const accounts = balances.accounts.filter((a) => a.type !== "CREDIT_CARD" && a.type !== "INVESTMENT");
+  const available = currentSpendable(balances.cash, open, cur, today);
   const proj: Row[] = projRaw.map((p) => ({
     id: `p-${p.ruleId}-${p.occurrence.toISOString().slice(0, 10)}`, direction: p.direction, description: p.description, currency: p.currency, dueDate: p.dueDate,
     economicPeriod: period(p.occurrence), amount: p.amount, remaining: p.amount, certainty: "PROBABLE", overdue: false, status: "PENDING", category: null,
@@ -75,6 +84,17 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
       {listo && <p className="notice g" role="status">{listo === "cobro" ? "Listo, registramos el cobro." : "Listo, registramos el pago."}</p>}
       {guardado && <div className="notice g" role="status"><span>Listo, quedó guardado.</span><Link className="btn sm" href="/app/movimientos/nuevo?estado=pendiente" style={{ marginLeft: "auto" }}>+ Cargar otro</Link></div>}
       {proj.length > 0 && <div className="sub help-line"><span className="pill">Proyectado</span> = lo que esperás de tus pagos que se repiten <Help term="proyectado" /></div>}
+      <section className="card upcoming-available" aria-labelledby="upcoming-available-title">
+        <div className="upcoming-available-main">
+          <h2 id="upcoming-available-title">{available.nextIn ? `Disponible hasta el próximo cobro (${fmtDayMonth(available.until)})` : "Disponible hasta fin de mes"}</h2>
+          <strong className={`num upcoming-available-amount${available.left.isNegative() ? " neg" : ""}`}>{formatMoney(available.left, cur)}</strong>
+          <p className="sub">Mismo cálculo que Inicio. Se actualiza al guardar los cambios.</p>
+        </div>
+        <div className="upcoming-available-detail">
+          <dl><div><dt>En tus cuentas · {cur}</dt><dd className="num">{formatMoney(available.cash, cur)}</dd></div><div><dt>Pagos hasta el {fmtDayMonth(available.until)}, inclusive</dt><dd className="num">{formatMoney(available.owed.neg(), cur)}</dd></div></dl>
+          <details className="upcoming-available-help"><summary>¿Cómo se calcula?</summary><p className="sub">Saldo en tus cuentas menos pagos pendientes hasta esa fecha, incluidos los vencidos. No suma cobros sin confirmar ni mezcla monedas. Usa todos tus pendientes, aunque filtres la lista. No incluye compras sin cargar, el margen de presupuestos ni nuevos proyectados. Si movés un pago a otra fecha dentro del mismo período, el disponible puede mantenerse igual.</p></details>
+        </div>
+      </section>
       {modules.calendario && <Tabs current="lista" items={[{ key: "lista", label: "Lista", href: "/app/proximos" }, { key: "cal", label: "Calendario", href: "/app/calendario" }]} />}
       <div className="fc" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))" }}>
         <div><small>Atrasado</small><b className={lateList.length ? "neg" : ""}>{formatMoney(total(lateList, "PAYABLE"), cur)}</b></div>

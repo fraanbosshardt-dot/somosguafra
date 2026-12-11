@@ -1,5 +1,5 @@
 import { SetupChecklist } from "@/components/setup-checklist";
-import { spendableUntil } from "@/server/spendable";
+import { currentSpendable } from "@/server/spendable";
 import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
@@ -77,9 +77,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const sure = base.filter((o) => !isEstimatedGrain(o));
   const estimatedIn = base.filter((o) => isEstimatedGrain(o) && o.dueDate <= periodEnd(period(today))).reduce((s, o) => s.plus(o.remaining), ZERO);
   // Próximo cobro: el siguiente después de hoy (lo de hoy se confirma en "Para confirmar").
-  const nextIn = sure.find((o) => o.direction === "RECEIVABLE" && o.dueDate > today);
-  const until = nextIn?.dueDate ?? periodEnd(period(today));
-  const { owed, left, days, perDay } = spendableUntil(d.cash, base, cur, today, until, !nextIn);
+  const { nextIn, until, owed, left, days, perDay } = currentSpendable(d.cash, open, cur, today);
   // Lo que viene: todo lo que hay por cobrar, y cómo terminás el mes con lo que entra y sale.
   const toCollect = base.filter((o) => o.direction === "RECEIVABLE");
   const toCollectTotal = toCollect.reduce((s, o) => s.plus(o.remaining), ZERO);
