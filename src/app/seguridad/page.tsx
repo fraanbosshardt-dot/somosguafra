@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { Reveal } from "@/components/landing-fx";
 import { BRAND } from "@/lib/brand";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Seguridad",
   description: `Cómo cuida ${BRAND.name} tu información: sin claves del banco, conexión cifrada, verificación en dos pasos, accesos registrados y tus datos siempre bajo tu control.`,
   alternates: { canonical: "/seguridad" },
-};
+});
 
 const P = (d: string) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 const ITEMS: [React.ReactNode, string, string][] = [

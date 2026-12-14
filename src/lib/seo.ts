@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { BRAND } from "./brand";
 import { GUIDES } from "@/content/guides";
 // Datos del sitio para buscadores y redes sociales.
@@ -46,4 +47,14 @@ export function organizationLd() {
     areaServed: "AR",
     contactPoint: { "@type": "ContactPoint", contactType: "customer support", url: `${SITE.url}/contacto`, availableLanguage: "es" },
   };
+}
+
+// Completa cada página sin reemplazar imágenes definidas por las convenciones de Next.
+export function pageMetadata(meta: Metadata): Metadata {
+  const title = typeof meta.title === "string" ? meta.title : SITE.title;
+  const description = meta.description ?? SITE.description;
+  const canonical = meta.alternates?.canonical;
+  const url = typeof canonical === "string" || canonical instanceof URL ? canonical : "/";
+  const openGraph = meta.openGraph ?? { type: "website", siteName: SITE.name, locale: "es_419", title, description, url };
+  return { ...meta, openGraph, twitter: { card: "summary_large_image", title, description, ...meta.twitter } };
 }

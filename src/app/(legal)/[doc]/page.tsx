@@ -1,3 +1,5 @@
+import { AcquisitionConsent } from "@/components/acquisition-consent";
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
@@ -11,7 +13,7 @@ export const generateStaticParams = () => Object.keys(LEGAL).map((doc) => ({ doc
 export async function generateMetadata({ params }: { params: Promise<{ doc: string }> }): Promise<Metadata> {
   const { doc } = await params;
   const d = LEGAL[doc];
-  return d ? { title: d.title, description: `${d.title} de ${BRAND.name}. ${d.intro}${doc === "terminos" ? ` Titular: ${BRAND.owner}, CUIT ${BRAND.cuit}.` : ""}`, alternates: { canonical: `/${doc}` } } : {};
+  return d ? pageMetadata({ title: d.title, description: `${d.title} de ${BRAND.name}. ${d.intro}${doc === "terminos" ? ` Titular: ${BRAND.owner}, CUIT ${BRAND.cuit}.` : ""}`, alternates: { canonical: `/${doc}` } }) : {};
 }
 
 export default async function LegalPage({ params }: { params: Promise<{ doc: string }> }) {
@@ -26,7 +28,7 @@ export default async function LegalPage({ params }: { params: Promise<{ doc: str
           <p className="ws-eyebrow">Legales</p>
           <h1 className="ws-h1" style={{ fontSize: "clamp(34px,4.6vw,56px)" }}>{d.title}</h1>
           <p className="ws-lead">{d.intro}</p>
-          <div className="ws-meta"><span>Última actualización: {BRAND.legalUpdated}</span>{doc === "terminos" && <span>Titular: {BRAND.owner} · CUIT {BRAND.cuit}</span>}</div>
+          <div className="ws-meta"><span>Última actualización: {d.updated ?? BRAND.legalUpdated}</span>{doc === "terminos" && <span>Titular: {BRAND.owner} · CUIT {BRAND.cuit}</span>}</div>
         </div>
       </section>
       <section className="ws-w" style={{ paddingBottom: "clamp(64px,8vw,112px)" }}>
@@ -36,6 +38,7 @@ export default async function LegalPage({ params }: { params: Promise<{ doc: str
           </nav>
           <article className="ws-doc">
             {d.sections.map(([h, p], i) => <section key={h}><span>{String(i + 1).padStart(2, "0")}</span><h2>{h}</h2><p>{p}</p></section>)}
+            {doc === "cookies" && <AcquisitionConsent settings />}
             {doc === "arrepentimiento" && (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 12, paddingTop: 20 }}>
                 <Link className="ws-btn pri" href="/contacto?area=arrepentimiento">Quiero arrepentirme de mi compra</Link>

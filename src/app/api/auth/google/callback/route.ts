@@ -84,5 +84,6 @@ export async function GET(req: NextRequest) {
   }
   await createSession(user.id, { twoFactorVerified: !user.totpEnabledAt, remember: true });
   await audit("auth.login", { userId: user.id, meta: { via: "google" } });
+  if (r.created) { const { attachAcquisition } = await import("@/server/growth"); await attachAcquisition(user.id); }
   redirect(user.totpEnabledAt ? "/verificar" : await landingPath(r.created ? "/bienvenida" : "/app"));
 }

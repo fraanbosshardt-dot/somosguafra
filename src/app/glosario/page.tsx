@@ -1,13 +1,14 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { jsonLd, SITE } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Glosario de finanzas personales: TNA, TEA, CFT y más",
   description: "Qué es la TNA, la TEA y el CFT, cómo funcionan el sistema francés y el alemán, qué es el resumen de la tarjeta y el pago mínimo. Explicado simple.",
   alternates: { canonical: "/glosario" },
-};
+});
 
 const TERMS: [string, string, string][] = [
   ["tna", "TNA (tasa nominal anual)", "El interés anual que informa el banco, sin contar que los intereses se suman mes a mes. Es la base para calcular las cuotas: una TNA de 60% equivale a 5% por mes."],

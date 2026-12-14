@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
@@ -10,11 +11,11 @@ import { CURRENCIES } from "@/lib/countries";
 // Las cotizaciones se leen de la base (se actualizan solas una vez por día); la página se rehace cada hora.
 export const revalidate = 3600;
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Conversor de monedas con cotización oficial",
   description: "Convertí entre pesos, dólares, euros, reales y más de 20 monedas con la cotización oficial de referencia, actualizada todos los días. Gratis y sin registro.",
   alternates: { canonical: "/herramientas/conversor-de-monedas" },
-};
+});
 
 const FAQ: [string, string][] = [
   ["¿De dónde sale la cotización?", "De una fuente pública de cotizaciones oficiales, que se actualiza todos los días. Es una referencia: bancos y casas de cambio cobran con su propio precio de compra y venta."],
@@ -43,7 +44,7 @@ export default async function Page() {
       <section className="lp-band"><div className="lp-w lp-sec">
         <h2>Preguntas frecuentes</h2>
         <div className="lp-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link className="ws-btn pri" href="/registro">Manejar varias monedas en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
+        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link prefetch={false} className="ws-btn pri" href="/empezar?funcion=cuentas">Manejar varias monedas en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
       </div></section>
     </PublicShell>
   );

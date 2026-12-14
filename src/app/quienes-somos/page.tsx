@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
@@ -5,11 +6,11 @@ import { jsonLd, organizationLd } from "@/lib/seo";
 import { Reveal } from "@/components/landing-fx";
 import { BRAND } from "@/lib/brand";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Quiénes somos",
   description: `${BRAND.name} te ayuda a saber cuánto tenés, cuánto debés y cuánto podés gastar, sin planillas ni términos difíciles.`,
   alternates: { canonical: "/quienes-somos" },
-};
+});
 
 const VALUES: [string, string][] = [
   ["Claro antes que complicado", "Nada de jerga financiera. Si algo necesita explicación, la ponemos al lado, en una línea."],

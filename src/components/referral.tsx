@@ -10,7 +10,7 @@ export function RefCapture() {
   return null;
 }
 
-export function ShareLink({ url, text }: { url: string; text: string }) {
+export function ShareLink({ url, text, label = "Tu link para invitar" }: { url: string; text: string; label?: string }) {
   const [ok, setOk] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); setOk(true); setTimeout(() => setOk(false), 2500); } catch { /* sin portapapeles: se puede copiar a mano */ }
@@ -18,7 +18,7 @@ export function ShareLink({ url, text }: { url: string; text: string }) {
   const wa = `https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <label className="field">Tu link para invitar<input readOnly value={url} onFocus={(e) => e.currentTarget.select()} /></label>
+      <label className="field">{label}<input readOnly value={url} onFocus={(e) => e.currentTarget.select()} /></label>
       <div className="acts">
         <button type="button" className="btn pri" onClick={copy}>{ok ? "¡Copiado!" : "Copiar link"}</button>
         <a className="btn" href={wa} target="_blank" rel="noopener noreferrer">Mandar por WhatsApp</a>

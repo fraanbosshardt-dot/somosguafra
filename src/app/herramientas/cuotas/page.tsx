@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { CuotasCalc } from "@/components/tools/cuotas-calc";
 import { jsonLd, SITE } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "¿Puedo comprarlo en cuotas? Calculadora gratis",
   description: "Calculá si te alcanza para comprar en cuotas: con lo que tenés hoy y lo que te sobra por mes, te mostramos tu saldo mes a mes y el mes más justo. Gratis y sin registro.",
   alternates: { canonical: "/herramientas/cuotas" },
-};
+});
 
 const FAQ: [string, string][] = [
   ["¿Qué pongo en “me sobra por mes”?", "Lo que te queda después de tus gastos fijos: tus ingresos del mes menos alquiler, servicios, cuotas que ya tenés y lo que gastás normalmente."],
@@ -37,7 +38,7 @@ export default function CuotasPage() {
         <h2>Cómo se calcula</h2>
         <p className="lp-lead" style={{ maxWidth: "68ch" }}>Cada mes sumamos lo que te sobra y restamos la cuota. Si en algún mes el saldo queda por debajo de cero, o de la plata que no querés tocar, la respuesta es no. En Somos Guafra el cálculo usa tus cuentas, tus vencimientos y lo que se repite todos los meses, no un promedio.</p>
         <div className="lp-faq" style={{ marginTop: 24 }}>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link className="ws-btn pri" href="/registro">Hacerlo con mis datos reales</Link><Link className="ws-btn" href="/herramientas/prestamo">Calcular un préstamo</Link></div>
+        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link prefetch={false} className="ws-btn pri" href="/empezar?funcion=cuotas">Hacerlo con mis datos reales</Link><Link className="ws-btn" href="/herramientas/prestamo">Calcular un préstamo</Link></div>
       </div></section>
     </PublicShell>
   );
