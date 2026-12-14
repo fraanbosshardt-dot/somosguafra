@@ -179,6 +179,7 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
                     <div className="t">{o.source === "card" || o.source === "grain" ? o.description : <Link className="tlink" href={`/app/proximos/${o.id}?corregir=1#corregir`} title="Corregir">{o.description}</Link>} {matches.has(o.id) && <span className="pill a">Revisar coincidencia</span>}</div>
                     <div className="s">
                       {rec ? "A cobrar" : "A pagar"}
+                      {o.source === "cheque" ? " · cheque, neto a recibir" : ""}
                       {o.overdue ? ` · venció el ${fmtDayMonth(o.dueDate)}` : ""}
                       {o.status === "PARTIAL" ? ` · ${rec ? "cobrado" : "pagado"} en parte, total ${formatMoney(o.amount, o.currency)}` : ""}
                       {o.category ? ` · ${o.category}` : ""}

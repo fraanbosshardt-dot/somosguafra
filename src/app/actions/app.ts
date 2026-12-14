@@ -11,6 +11,7 @@ import { audit, canUse, requireUser, requireWritableWorkspace as requireWorkspac
 import { quarterHour, reserveSecurityAttempt } from "@/server/security-limits";
 import { consumeTotp } from "@/server/totp-check";
 import { parseAmount } from "@/lib/money";
+import { RECEIPT_METHODS, parseChequeRate } from "@/lib/cheque";
 import { parseDate, todayIn } from "@/lib/dates";
 import { MODULES, modulesForUses, readModules, FREE_LIMITS } from "@/lib/modules";
 import { generateTotpSecret, otpauthUrl } from "@/lib/auth/totp";
@@ -42,6 +43,11 @@ const date = (v: FormDataEntryValue | null, label: string) => {
   const d = parseDate(String(v ?? ""));
   if (!d) throw new UserError(`Revisá ${label} (dd/mm/aaaa).`);
   return d;
+};
+const chequeRate = (v: FormDataEntryValue | null) => {
+  const rate = parseChequeRate(String(v ?? ""));
+  if (!rate) throw new UserError("Revisá el porcentaje del impuesto: usá hasta tres decimales, por ejemplo 1,20.");
+  return rate;
 };
 
 // ---------- Introducción ----------
@@ -178,6 +184,7 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
   const { user, workspace } = await requireWorkspace();
   let savedId: string | null = null;
   let joined = false;
+  let pendingCheque = false;
   try {
     const db = getDb();
     const kind = z.enum(["INCOME", "EXPENSE", "TRANSFER"]).parse(fd.get("kind"));
@@ -197,6 +204,8 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
       await recordTransfer(db, workspace.id, { fromAccountId: String(fd.get("fromAccountId")), toAccountId: String(fd.get("toAccountId")), amount, toAmount, fxRate: rate ?? undefined, date: date(fd.get("date"), "la fecha"), description: String(fd.get("description") ?? ""), userId: user.id, idempotencyKey });
     } else {
       const status = z.enum(["PAID", "PARTIAL", "PENDING"]).parse(fd.get("status"));
+      const receiptMethod = fd.get("receiptMethod") ? z.enum(RECEIPT_METHODS).parse(fd.get("receiptMethod")) : undefined;
+      if (receiptMethod === "CHEQUE" && fd.get("repeat") === "on") throw new UserError("Cada cheque se registra una sola vez. Cargá los próximos cheques por separado.");
       let categoryId = String(fd.get("categoryId") ?? "") || null;
       const newCat = String(fd.get("newCategory") ?? "").trim();
       if (categoryId === "__new") {
@@ -212,6 +221,8 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
       if (splitMode && splitCategories.length !== splitAmounts.length) throw new UserError("Revisá las partes de la compra.");
       const splits = splitMode ? splitCategories.map((categoryId, i) => ({ categoryId, amount: money(splitAmounts[i], "el importe de cada categoría") })) : undefined;
       const res = await recordMovement(db, workspace.id, {
+        receiptMethod,
+        chequeTaxRate: receiptMethod === "CHEQUE" ? chequeRate(fd.get("chequeTaxRate")) : undefined,
         splits,
         kind,
         description: String(fd.get("description") ?? ""),
@@ -230,13 +241,14 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
         userId: user.id,
       });
       // Si ya estaba como pendiente (por ej. el sueldo de este mes), se une con ese: no queda duplicado.
-      if (!splitMode && status === "PAID" && res.transactionId && !res.duplicate) {
+      if (!splitMode && receiptMethod !== "CHEQUE" && status === "PAID" && res.transactionId && !res.duplicate) {
         const acc = await db.account.findFirst({ where: { id: String(fd.get("accountId")), workspaceId: workspace.id }, select: { currency: true } });
         const match = acc && (await matchingPending(db, workspace.id, { kind, description: String(fd.get("description") ?? ""), currency: acc.currency, date: date(fd.get("effectiveDate"), "la fecha de pago") }));
         if (match) { await linkToPending(db, workspace.id, res.transactionId, match.id); joined = true; }
       }
       // ¿Se repite? Desde la próxima vez, lo genera la regla recurrente (esta vez ya quedó cargada).
       savedId = res.transactionId;
+      pendingCheque = receiptMethod === "CHEQUE" && status === "PENDING";
       if (fd.get("repeat") === "on" && !res.duplicate) {
         const freq = z.enum(["WEEKLY", "BIWEEKLY", "MONTHLY", "BIMONTHLY", "QUARTERLY", "SEMIANNUAL", "ANNUAL"]).catch("MONTHLY").parse(fd.get("frequency"));
         const ref = status === "PENDING" ? date(fd.get("dueDate"), "el vencimiento") : date(fd.get("effectiveDate"), "la fecha de pago");
@@ -258,7 +270,7 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
   }
   revalidatePath("/app", "layout");
   const back = String(fd.get("back") ?? "");
-  redirect(/^\/app(\/|\?|$)/.test(back) ? back : savedId ? `/app/movimientos?guardado=${savedId}${joined ? "&unido=1" : ""}` : "/app/movimientos");
+  redirect(/^\/app(\/|\?|$)/.test(back) ? back : pendingCheque ? "/app/proximos?ver=cobrar&guardado=1" : savedId ? `/app/movimientos?guardado=${savedId}${joined ? "&unido=1" : ""}` : "/app/movimientos");
 }
 
 // Desde Próximos pagos: "es el mismo que ya cargué" (no se registra otra vez).
@@ -274,7 +286,7 @@ export async function linkToPendingAction(fd: FormData) {
 export async function payObligationAction(_: FormState, fd: FormData): Promise<FormState> {
   const { user, workspace } = await requireWorkspace();
   try {
-    await payObligation(getDb(), workspace.id, { obligationId: String(fd.get("obligationId")), accountId: String(fd.get("accountId")), amount: money(fd.get("amount"), "el importe"), date: date(fd.get("date"), "la fecha"), userId: user.id, settle: fd.get("settle") === "on", updateFuture: fd.get("updateFuture") === "on" });
+    await payObligation(getDb(), workspace.id, { obligationId: String(fd.get("obligationId")), accountId: String(fd.get("accountId")), amount: money(fd.get("amount"), "el importe"), date: date(fd.get("date"), "la fecha"), userId: user.id, settle: fd.get("settle") === "on", updateFuture: fd.get("updateFuture") === "on", chequeGrossAmount: fd.has("chequeGrossAmount") ? money(fd.get("chequeGrossAmount"), "el bruto del cheque") : undefined, chequeTaxRate: fd.has("chequeTaxRate") ? chequeRate(fd.get("chequeTaxRate")) : undefined });
   } catch (e) {
     return fail(e);
   }
@@ -289,6 +301,7 @@ export async function quickConfirmAction(fd: FormData) {
   const db = getDb();
   const ob = await db.obligation.findFirst({ where: { id: String(fd.get("obligationId")), workspaceId: workspace.id, status: { in: ["PENDING", "PARTIAL"] } }, include: { payments: true, recurringRule: { select: { accountId: true } }, category: { select: { name: true } } } });
   if (!ob) redirect("/app");
+  if (ob.sourceType === "cheque") redirect(`/app/proximos/${ob.id}`);
   const { isEstimatedGrain, loadSaleHref } = await import("@/server/grain");
   if (modules.cereal && isEstimatedGrain({ ...ob, category: ob.category?.name }) && (await canUse(plan, "cereal"))) redirect(loadSaleHref(ob.dueDate));
   const acc = (ob.recurringRule?.accountId && (await db.account.findFirst({ where: { id: ob.recurringRule.accountId, workspaceId: workspace.id, active: true, currency: ob.currency, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } } })))
@@ -446,6 +459,7 @@ export async function updateMovementAction(_: FormState, fd: FormData): Promise<
   try {
     const amountRaw = String(fd.get("amount") ?? "").trim();
     await updateMovement(getDb(), workspace.id, id, {
+      chequeTaxRate: fd.has("chequeTaxRate") ? chequeRate(fd.get("chequeTaxRate")) : undefined,
       description: String(fd.get("description") ?? ""),
       categoryId: String(fd.get("categoryId") ?? "") || null,
       effectiveDate: date(fd.get("effectiveDate"), "la fecha"),
@@ -466,6 +480,7 @@ export async function updateObligationAction(_: FormState, fd: FormData): Promis
   const id = String(fd.get("id") ?? "");
   try {
     await updateObligation(getDb(), workspace.id, id, {
+      chequeTaxRate: fd.has("chequeTaxRate") ? chequeRate(fd.get("chequeTaxRate")) : undefined,
       description: String(fd.get("description") ?? ""),
       amount: money(fd.get("amount"), "el importe"),
       dueDate: date(fd.get("dueDate"), "la fecha"),
@@ -522,8 +537,13 @@ export async function bulkMovementsAction(_: FormState, fd: FormData): Promise<F
   if (fd.get("do") === "del") {
     let ok = 0;
     const skipped: string[] = [];
+    const chequeRows = await db.transaction.findMany({ where: { workspaceId: workspace.id, id: { in: ids }, obligation: { sourceType: "cheque" } }, select: { id: true, obligationId: true } });
+    const chequeGroups = new Map(chequeRows.map(row => [row.id, row.obligationId!]));
+    const removedCheques = new Set<string>();
     for (const id of ids) {
-      try { await deleteMovement(db, workspace.id, id); ok++; } catch (e) { if (e instanceof UserError) skipped.push(e.message); else throw e; }
+      const group = chequeGroups.get(id);
+      if (group && removedCheques.has(group)) { ok++; continue; }
+      try { await deleteMovement(db, workspace.id, id); ok++; if (group) removedCheques.add(group); } catch (e) { if (e instanceof UserError) skipped.push(e.message); else throw e; }
     }
     await audit("tx.bulk_deleted", { userId: user.id, workspaceId: workspace.id, meta: { ok, skipped: skipped.length } });
     revalidatePath("/app", "layout");

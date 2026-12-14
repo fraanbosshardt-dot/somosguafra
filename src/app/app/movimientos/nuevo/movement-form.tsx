@@ -5,6 +5,8 @@ import { useMemo, useState } from "react";
 import { ActionForm, Submit } from "@/components/forms";
 import { createMovementAction } from "@/app/actions/app";
 import { ZERO, formatMoney, parseAmount } from "@/lib/money";
+import { DEFAULT_CHEQUE_TAX_RATE, type ReceiptMethod } from "@/lib/cheque";
+import { ChequeBreakdown } from "@/components/cheque-fields";
 
 type Account = { id: string; name: string; currency: string; type?: string };
 type Category = { id: string; name: string; kind: "INCOME" | "EXPENSE"; parentId: string | null };
@@ -36,6 +38,10 @@ export function MovementForm({ accounts, categories, today, initialKind, initial
   const [desc, setDesc] = useState(initialDescription);
   const [amount, setAmount] = useState("");
   const [paid, setPaid] = useState("");
+  const [receiptMethod, setReceiptMethod] = useState<ReceiptMethod>("TRANSFER");
+  const [chequeTaxRate, setChequeTaxRate] = useState(DEFAULT_CHEQUE_TAX_RATE.replace(".", ","));
+  const [chequeTaxEnabled, setChequeTaxEnabled] = useState(true);
+  const cheque = kind === "INCOME" && receiptMethod === "CHEQUE";
   const [cat, setCat] = useState(initialCategory);
   const [catTouched, setCatTouched] = useState(false);
   const [account, setAccount] = useState(accounts.find((a) => a.id === initialAccount)?.id ?? accounts[0].id);
@@ -77,7 +83,7 @@ export function MovementForm({ accounts, categories, today, initialKind, initial
   const hint = (() => {
     const tot = parseAmount(amount);
     if (kind === "TRANSFER") return "Una transferencia no cuenta como ingreso ni como gasto: el dinero solo cambia de cuenta.";
-    if (!tot) return null;
+    if (!tot || cheque) return null;
     if (status === "PENDING") return `Queda ${g ? "a pagar" : "a cobrar"} ${formatMoney(tot, cur)}. Tu saldo no cambia hasta que lo registres.`;
     const p = parseAmount(status === "PAID" ? paid || amount : paid);
     if (!p) return `Escribí cuánto ${g ? "pagaste" : "cobraste"}.`;
@@ -115,9 +121,18 @@ export function MovementForm({ accounts, categories, today, initialKind, initial
       ) : (
         <>
           <div className="frow movement-main-fields" style={{ gridTemplateColumns: "minmax(0,1fr) minmax(0,1.4fr)" }}>
-            <label className="field">Importe<input name="amount" className="amount-in" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
+            <label className="field">{cheque ? "Importe bruto del cheque" : "Importe"}<input name="amount" className="amount-in" inputMode="decimal" placeholder="0,00" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus /></label>
             <label className="field">Concepto<input name="description" placeholder={g ? "Ej.: Supermercado" : "Ej.: Sueldo"} value={desc} onChange={(e) => onDesc(e.target.value)} list="mv-history" autoComplete="off" /></label>
           </div>
+          {kind === "INCOME" && <label className="field">Medio de cobro<select name="receiptMethod" value={receiptMethod} onChange={e => { const method = e.target.value as ReceiptMethod; setReceiptMethod(method); if (method === "CHEQUE") { setStatus("PENDING"); setRepeat(false); setPaid(""); setMore(false); if (accounts.find(a => a.id === account)?.type === "INVESTMENT") setAccount(accounts.find(a => a.type !== "INVESTMENT")?.id ?? account); } }}><option value="TRANSFER">Transferencia</option><option value="CASH">Efectivo</option><option value="CHEQUE">Cheque</option><option value="OTHER">Otro</option></select></label>}
+          {cheque && <section className="cheque-entry product-section" aria-label="Datos del cheque">
+            <label className="simtg"><input type="checkbox" checked={chequeTaxEnabled} onChange={e => setChequeTaxEnabled(e.target.checked)} /><span>Descontar impuesto al cheque</span></label>
+            {chequeTaxEnabled ? <label className="field">Impuesto al cheque (%)<input name="chequeTaxRate" inputMode="decimal" value={chequeTaxRate} onChange={e => setChequeTaxRate(e.target.value)} required /><span className="hint">1,20 % inicial. Podés cambiarlo según el descuento de tu operación.</span></label> : <input type="hidden" name="chequeTaxRate" value="0" />}
+            <ChequeBreakdown gross={amount} rate={chequeTaxEnabled ? chequeTaxRate : "0"} currency={cur} />
+            <div className="field">Acreditación{seg(status, setStatus, [["PENDING", "Pendiente de acreditación"], ["PAID", "Ya acreditado"]])}</div>
+            <div className="frow"><label className="field">Cuenta de acreditación<select name="accountId" value={account} onChange={e => setAccount(e.target.value)}>{accounts.filter(a => a.type !== "INVESTMENT").map(a => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></label><label className="field">{status === "PENDING" ? "Fecha prevista de acreditación" : "Fecha de acreditación"}<input key={status} name={status === "PENDING" ? "dueDate" : "effectiveDate"} type="date" defaultValue={today} onChange={e => follow(e.target.value)} required /></label></div>
+            <p className="sub">{status === "PENDING" ? "El neto queda en Próximos cobros. El saldo no aumenta hasta que confirmes la acreditación." : "Se guardan juntos el ingreso bruto y el impuesto. A tu saldo se suma el neto."}</p>
+          </section>}
           {(() => {
             // ¿Parece el resumen de una tarjeta? Se pregunta antes de guardar, para no contarlo dos veces.
             if (kind !== "EXPENSE" || desc.trim().length < 3) return null;
@@ -144,29 +159,29 @@ export function MovementForm({ accounts, categories, today, initialKind, initial
           {kind === "EXPENSE" && status === "PAID" && !repeat && <label className="simtg"><input type="checkbox" checked={splitMode} onChange={e => setSplitMode(e.target.checked)} /><span>Dividir esta compra entre categorías</span></label>}
           {splitting && <section className="split-purchase product-section"><input type="hidden" name="split" value="on" /><p className="sub">Ingresá el total arriba y repartilo acá. Se guardan partes vinculadas que suman una sola salida de dinero. Cada parte se puede corregir o eliminar por separado.</p>{parts.map((part, i) => <div className="product-part" key={i}><label className="field">Categoría {i + 1}<select name="splitCategory" value={part.categoryId} onChange={e => setParts(x => x.map((p,j) => j === i ? {...p,categoryId:e.target.value}:p))}><option value="">Elegí categoría</option>{cats.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label><label className="field">Importe<input name="splitAmount" inputMode="decimal" value={part.amount} onChange={e => setParts(x => x.map((p,j) => j === i ? {...p,amount:e.target.value}:p))} /></label>{parts.length > 2 && <button className="btn sm ghost" type="button" aria-label={`Quitar parte ${i+1}`} onClick={() => setParts(x => x.filter((_,j) => j !== i))}>Quitar</button>}</div>)}<div className="acts">{parts.length < 10 && <button className="btn sm" type="button" onClick={() => setParts(x => [...x,{categoryId:"",amount:""}])}>Agregar categoría</button>}<span role="status">Distribuido: {formatMoney(parts.reduce((sum,p) => sum.plus(parseAmount(p.amount) ?? ZERO), ZERO), cur)} de {formatMoney(parseAmount(amount) ?? ZERO, cur)}</span></div></section>}
           {!splitting && cat === "__new" && <label className="field">Nombre de la categoría nueva<input name="newCategory" placeholder="Ej.: Mascotas" autoFocus /></label>}
-          {!more && <p className="sub" style={{ margin: 0 }}>{statusLabel} hoy · {g ? "desde" : "en"} {accName} · una sola vez</p>}
+          {!more && !cheque && <p className="sub" style={{ margin: 0 }}>{statusLabel} hoy · {g ? "desde" : "en"} {accName} · una sola vez</p>}
           <details className="more" open={more} onToggle={(e) => setMore((e.target as HTMLDetailsElement).open)}>
-            <summary>{more ? "Menos opciones" : "Más opciones: otra fecha, cuenta, pendiente o que se repita"}</summary>
+            <summary>{more ? "Menos opciones" : cheque ? "Más opciones: mes y notas" : "Más opciones: otra fecha, cuenta, pendiente o que se repita"}</summary>
             <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingTop: 10 }}>
-              <label className="field">{g ? "Cuenta" : "Cuenta donde entra"}<select name="accountId" value={account} onChange={(e) => setAccount(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></label>
-              <div className="field">Estado{seg(status, setStatus, [["PAID", g ? "Pagado" : "Cobrado"], ["PARTIAL", "En parte"], ["PENDING", "Pendiente"]])}</div>
-              {status !== "PENDING" && (
+              {!cheque && <><label className="field">{g ? "Cuenta" : "Cuenta donde entra"}<select name="accountId" value={account} onChange={(e) => setAccount(e.target.value)}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name} ({a.currency})</option>)}</select></label>
+              <div className="field">Estado{seg(status, setStatus, [["PAID", g ? "Pagado" : "Cobrado"], ["PARTIAL", "En parte"], ["PENDING", "Pendiente"]])}</div></>}
+              {!cheque && status !== "PENDING" && (
                 <div className="frow">
                   <label className="field">{g ? "Fecha de pago" : "Fecha de cobro"}<input name="effectiveDate" type="date" defaultValue={today} onChange={(e) => status === "PAID" && follow(e.target.value)} /></label>
                   <label className="field">{status === "PARTIAL" ? (g ? "¿Cuánto pagaste?" : "¿Cuánto cobraste?") : g ? "Pagaste (si fue distinto)" : "Cobraste (si fue distinto)"}<input name="paidAmount" inputMode="decimal" placeholder={amount || "0,00"} value={paid} onChange={(e) => setPaid(e.target.value)} /></label>
                 </div>
               )}
-              {status !== "PAID" && <label className="field">{status === "PARTIAL" ? "El resto vence el" : "Vence el"}<input name="dueDate" type="date" defaultValue={today} onChange={(e) => follow(e.target.value)} /></label>}
-              {kind === "INCOME" && !repeat && <p className="hint" style={{ margin: 0 }}>¿Lo cobrás seguido (sueldo, alquiler, cosecha)? Marcá que se repite: así el flujo de caja lo cuenta en los meses y años que vienen.</p>}
-              <div className="field">¿Se repite?
+              {!cheque && status !== "PAID" && <label className="field">{status === "PARTIAL" ? "El resto vence el" : "Vence el"}<input name="dueDate" type="date" defaultValue={today} onChange={(e) => follow(e.target.value)} /></label>}
+              {kind === "INCOME" && !cheque && !repeat && <p className="hint" style={{ margin: 0 }}>¿Lo cobrás seguido (sueldo, alquiler, cosecha)? Marcá que se repite: así el flujo de caja lo cuenta en los meses y años que vienen.</p>}
+              {!cheque && <div className="field">¿Se repite?
                 <div className="seg" style={{ display: "flex" }}>
                   {[["no", "Una sola vez"], ["MONTHLY", "Todos los meses"], ["other", "Otra frecuencia"]].map(([k, l]) => (
                     <button type="button" key={k} className={(k === "no" ? !repeat : k === "MONTHLY" ? repeat && freq === "MONTHLY" : repeat && freq !== "MONTHLY") ? "on" : ""} style={{ flex: 1 }}
                       onClick={() => { setRepeat(k !== "no"); setFreq(k === "other" ? (freq === "MONTHLY" ? "WEEKLY" : freq) : "MONTHLY"); }}>{l}</button>
                   ))}
                 </div>
-              </div>
-              {repeat && (
+              </div>}
+              {!cheque && repeat && (
                 <>
                   <input type="hidden" name="repeat" value="on" />
                   <input type="hidden" name="frequency" value={freq} />

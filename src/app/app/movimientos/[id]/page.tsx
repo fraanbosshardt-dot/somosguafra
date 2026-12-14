@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { ChequeAmountFields, ChequeBreakdown } from "@/components/cheque-fields";
 import type { Metadata } from "next";
 import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
@@ -20,6 +21,11 @@ export default async function MovementDetail({ params, searchParams }: { params:
   const db = getDb();
   const t = await db.transaction.findFirst({ where: { id, workspaceId: workspace.id }, include: { account: true, category: true, reversedBy: true, reversalOf: true, obligation: true } });
   if (!t) notFound();
+  const cheque = t.obligation?.sourceType === "cheque";
+  if (cheque && t.type === "EXPENSE" && !t.reversalOfId) {
+    const income = await db.transaction.findFirst({ where: { workspaceId: workspace.id, obligationId: t.obligationId, type: "INCOME", reversalOfId: null, ...(t.reversedBy ? {} : { reversedBy: null }) }, orderBy: { createdAt: "desc" } });
+    if (income) redirect(`/app/movimientos/${income.id}`);
+  }
   const paymentDebt = await debtForPayment(db, workspace.id, t);
   const structuredPayment = structuredDebtPayment(paymentDebt, t);
   const internalDebtNote = t.type === "DEBT_PAYMENT" && !!t.notes?.startsWith("debt:");
@@ -30,7 +36,7 @@ export default async function MovementDetail({ params, searchParams }: { params:
     db.category.findMany({ where: { workspaceId: workspace.id, archived: false, kind }, orderBy: [{ parentId: "asc" }, { name: "asc" }] }),
     db.installmentPlan.findFirst({ where: { transactionId: t.id } }),
     t.transferGroupId ? db.transaction.findMany({ where: { workspaceId: workspace.id, transferGroupId: t.transferGroupId, id: { not: t.id } }, include: { account: { select: { name: true } } } }) : Promise.resolve([]),
-    db.account.findMany({ where: { workspaceId: workspace.id, active: true, currency: t.currency, type: { not: "CREDIT_CARD" } }, select: { id: true, name: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
+    db.account.findMany({ where: { workspaceId: workspace.id, active: true, currency: t.currency, type: cheque ? { notIn: ["CREDIT_CARD", "INVESTMENT"] } : { not: "CREDIT_CARD" } }, select: { id: true, name: true }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),
   ]);
   const parents = cats.filter((c) => !c.parentId);
   const options = parents.flatMap((p) => [{ id: p.id, label: p.name }, ...cats.filter((c) => c.parentId === p.id).map((c) => ({ id: c.id, label: `${p.name} › ${c.name}` }))]);
@@ -39,11 +45,12 @@ export default async function MovementDetail({ params, searchParams }: { params:
   // El importe se corrige salvo en cuotas, ventas de cereal, préstamos e inversiones (esas tienen su propia pantalla).
   const fixedAmount = !!plan || grain || t.type === "DEBT_DISBURSEMENT" || t.type === "INVESTMENT";
   // La cuenta se cambia en gastos e ingresos comunes (no en pagos de un pendiente, transferencias ni tarjetas).
-  const canMove = (t.type === "INCOME" || t.type === "EXPENSE") && !t.obligationId && !t.transferGroupId && !plan && t.account.type !== "CREDIT_CARD";
+  const canMove = (t.type === "INCOME" || t.type === "EXPENSE") && (!t.obligationId || cheque) && !t.transferGroupId && !plan && t.account.type !== "CREDIT_CARD";
   const isIn = t.direction === "IN";
   const transfer = t.type === "TRANSFER";
   const amountText = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(t.amount));
   const goneWith = [
+    cheque ? "el ingreso del cheque y su impuesto vinculado" : null,
     transfer ? "las dos partes de la transferencia" : null,
     plan ? "las cuotas que faltan de esta compra" : null,
     // Mismo criterio que el servidor: un pendiente cargado junto con este movimiento se va con él; si no, vuelve a quedar pendiente.
@@ -59,7 +66,8 @@ export default async function MovementDetail({ params, searchParams }: { params:
       {error && <p className="notice a" role="alert">{error}</p>}
       <div className="card">
         <div className="big" style={{ fontSize: 32 }}><span className={transfer ? "" : isIn ? "pos" : "neg"}>{transfer ? "" : isIn ? "+" : "−"}{formatMoney(t.amount, t.currency)}</span></div>
-        {t.obligation && <p className="sub">Es un pago de “{t.obligation.description}”.</p>}
+        {cheque && t.type === "INCOME" && <><p className="sub">Cheque: el bruto y el impuesto están vinculados. Corregir o eliminar esta operación incluye ambos registros.</p><ChequeBreakdown gross={t.amount.toString()} rate={(t.chequeTaxRate ?? t.obligation!.chequeTaxRate!).toString()} currency={t.currency} /></>}
+        {t.obligation && !cheque && <p className="sub">Es un pago de “{t.obligation.description}”.</p>}
         {plan && <p className="sub">Compra en {plan.installments} cuotas con tarjeta.</p>}
         {paymentDebt && <p className="sub"><Link className="lk" href={`/app/deudas/${paymentDebt.id}`}>Ver deuda vinculada</Link></p>}
         {reversed && <div className="notice" style={{ marginTop: 10 }}>{t.reversedBy ? "Este movimiento estaba anulado." : `Anulaba a “${t.reversalOf?.description}”.`} Si ya no lo necesitás, eliminalo: se borran los dos.</div>}
@@ -72,8 +80,9 @@ export default async function MovementDetail({ params, searchParams }: { params:
             <input type="hidden" name="id" value={t.id} />
             <div className="frow">
               <label className="field">Concepto<input name="description" defaultValue={t.description} maxLength={140} /></label>
-              <label className="field">Importe{fixedAmount ? <input disabled value={formatMoney(t.amount, t.currency)} /> : <input name="amount" inputMode="decimal" defaultValue={amountText} />}</label>
+              {!cheque && <label className="field">Importe{fixedAmount ? <input disabled value={formatMoney(t.amount, t.currency)} /> : <input name="amount" inputMode="decimal" defaultValue={amountText} />}</label>}
             </div>
+            {cheque && <ChequeAmountFields currency={t.currency} initialGross={t.amount.toString()} initialRate={t.obligation!.chequeTaxRate!.toString()} />}
             {!transfer && (
               <div className="frow">
                 <label className="field">Categoría<select name="categoryId" defaultValue={t.categoryId ?? ""}><option value="">Sin categoría</option>{options.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>

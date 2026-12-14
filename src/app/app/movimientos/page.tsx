@@ -118,7 +118,7 @@ export default async function Movements({ searchParams }: { searchParams: Promis
           <div className="bulk-acts">
             <select name="categoryId" aria-label="Categoría nueva" defaultValue=""><option value="">Cambiar categoría a…</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.kind === "INCOME" ? "Ingreso" : "Gasto"}: {c.label}</option>)}</select>
             <Submit className="btn" name="do" value="cat">Cambiar categoría</Submit>
-            <ConfirmSubmit className="btn danger" question="¿Eliminar los movimientos elegidos? Se borran del todo y los saldos vuelven a como estaban. No se puede deshacer." yes="Sí, eliminar">Eliminar</ConfirmSubmit>
+            <ConfirmSubmit className="btn danger" question="¿Eliminar los movimientos elegidos? Si elegís un cheque o su impuesto, se elimina el cheque completo con ambos registros. Se borran del todo y los saldos vuelven a como estaban. No se puede deshacer." yes="Sí, eliminar">Eliminar</ConfirmSubmit>
             <input type="hidden" name="do" value="del" />
           </div>
         </ActionForm>

@@ -1,4 +1,5 @@
 import { resourceQuotaAvailable } from "./resource-quota";
+import { chequeAmounts, RECEIPT_METHODS } from "@/lib/cheque";
 // Motor financiero: cuentas, obligaciones y movimientos de dinero.
 // Reglas (ver docs/ARQUITECTURA.md):
 // - Un pendiente (Obligation) no mueve dinero. El dinero solo se mueve con un Transaction.
@@ -20,6 +21,26 @@ export type Db = PrismaClient;
 type Tx = Prisma.TransactionClient;
 
 export class UserError extends Error {}
+
+function checkedCheque(gross: MoneyValue, rate?: MoneyValue) {
+  try { return chequeAmounts(gross, rate); }
+  catch (e) { throw new UserError(e instanceof Error ? e.message : "Revisá el cheque y su impuesto."); }
+}
+
+async function chequeTaxCategory(tx: Tx, ws: string) {
+  const existing = await tx.category.findFirst({ where: { workspaceId: ws, kind: "EXPENSE", name: "Impuestos", parentId: null, archived: false } });
+  return existing ?? tx.category.create({ data: { workspaceId: ws, kind: "EXPENSE", name: "Impuestos" } });
+}
+
+async function writeChequeCredit(tx: Tx, ws: string, ob: { id: string; description: string; currency: string; categoryId: string | null; economicPeriod: string; notes: string | null }, accountId: string, values: ReturnType<typeof chequeAmounts>, date: Date, userId?: string | null, idem?: string | null, tags: string[] = []) {
+  const base = { workspaceId: ws, accountId, currency: ob.currency, effectiveDate: date, economicPeriod: ob.economicPeriod, obligationId: ob.id, createdById: userId ?? null };
+  const income = await tx.transaction.create({ data: { ...base, type: "INCOME", direction: "IN", amount: money(values.gross), description: ob.description, categoryId: ob.categoryId, notes: ob.notes, tags, receiptMethod: "CHEQUE", chequeTaxRate: values.rate.toFixed(3), idempotencyKey: idem ?? null } });
+  if (values.tax.gt(0)) {
+    const category = await chequeTaxCategory(tx, ws);
+    await tx.transaction.create({ data: { ...base, type: "EXPENSE", direction: "OUT", amount: money(values.tax), description: `Impuesto al cheque · ${ob.description}`.slice(0, 140), categoryId: category.id } });
+  }
+  return income.id;
+}
 
 // El libro monetario almacena centésimos. Las cantidades de inversiones tienen
 // su propia precisión; nunca redondear silenciosamente una fracción de BTC.
@@ -129,6 +150,8 @@ async function refreshStatus(db: Tx, obligationId: string) {
 }
 
 export type MovementInput = {
+  receiptMethod?: import("@/lib/cheque").ReceiptMethod;
+  chequeTaxRate?: MoneyValue;
   splits?: { categoryId: string; amount: MoneyValue }[];
   kind: "INCOME" | "EXPENSE";
   description: string;
@@ -149,6 +172,11 @@ export type MovementInput = {
 };
 
 export async function recordMovement(db: DataClient, ws: string, input: MovementInput) {
+  const cheque = input.receiptMethod === "CHEQUE";
+  if (input.receiptMethod && !RECEIPT_METHODS.includes(input.receiptMethod)) throw new UserError("Elegí un medio de cobro válido.");
+  if ((input.receiptMethod || input.chequeTaxRate != null) && input.kind !== "INCOME") throw new UserError("El medio de cobro solo corresponde a ingresos.");
+  if (cheque && (input.status === "PARTIAL" || input.splits || (input.paidAmount != null && !dec(input.paidAmount).eq(dec(input.amount))))) throw new UserError("Registrá el cheque completo, pendiente de acreditación o ya acreditado. El impuesto se calcula por separado.");
+  if (!cheque && input.chequeTaxRate != null) throw new UserError("El porcentaje corresponde a un ingreso por cheque.");
   const description = input.description.trim();
   if (!description) throw new UserError("Falta el concepto.");
   const amount = round2(input.amount);
@@ -184,6 +212,23 @@ export async function recordMovement(db: DataClient, ws: string, input: Movement
     const economicPeriod = input.economicPeriod ?? period(refDate);
     if (!/^\d{4}-\d{2}$/.test(economicPeriod)) throw new UserError("El mes al que corresponde no es válido.");
     const direction = input.kind === "INCOME" ? "IN" : "OUT";
+
+    if (cheque) {
+      if (["CREDIT_CARD", "INVESTMENT"].includes(account.type)) throw new UserError("Elegí una cuenta de dinero para acreditar el cheque.");
+      const values = checkedCheque(input.amount, input.chequeTaxRate);
+      assertMoneyPrecision(values.tax, account.currency);
+      const obligation = await tx.obligation.create({ data: {
+        workspaceId: ws, direction: "RECEIVABLE", sourceType: "cheque", receiptMethod: "CHEQUE",
+        description, amount: money(values.net), currency: account.currency,
+        chequeGrossAmount: money(values.gross), chequeTaxRate: values.rate.toFixed(3),
+        chequeAccountId: account.id,
+        categoryId: category?.id ?? null, dueDate: input.dueDate ?? input.effectiveDate!, economicPeriod,
+        certainty: input.certainty ?? "CONFIRMED", notes: input.notes?.trim() || null,
+        status: input.status === "PENDING" ? "PENDING" : "SETTLED", idempotencyKey: input.idempotencyKey ?? null,
+      } });
+      const transactionId = input.status === "PENDING" ? null : await writeChequeCredit(tx, ws, obligation, account.id, values, input.effectiveDate!, input.userId, input.idempotencyKey, input.tags);
+      return { transactionId, obligationId: obligation.id, duplicate: false };
+    }
 
     // Una compra dividida son asientos de categoría cuya suma es la salida real.
     // Se validan todos antes de escribir y se guardan en la misma transacción.
@@ -225,6 +270,7 @@ export async function recordMovement(db: DataClient, ws: string, input: Movement
             counterparty: input.counterparty?.trim() || null,
             notes: input.notes?.trim() || null,
             status: input.status === "PENDING" ? "PENDING" : input.status === "PARTIAL" ? "PARTIAL" : "SETTLED",
+            receiptMethod: input.receiptMethod ?? null,
           },
         })
       : null;
@@ -248,6 +294,7 @@ export async function recordMovement(db: DataClient, ws: string, input: Movement
               tags: input.tags ?? [],
               notes: input.notes?.trim() || null,
               idempotencyKey: input.idempotencyKey ?? null,
+              receiptMethod: input.receiptMethod ?? null,
               createdById: input.userId ?? null,
             },
           });
@@ -258,7 +305,7 @@ export async function recordMovement(db: DataClient, ws: string, input: Movement
 export async function payObligation(
   db: DataClient,
   ws: string,
-  input: { obligationId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null; settle?: boolean; updateFuture?: boolean },
+  input: { obligationId: string; accountId: string; amount: MoneyValue; date: Date; userId?: string | null; settle?: boolean; updateFuture?: boolean; chequeGrossAmount?: MoneyValue; chequeTaxRate?: MoneyValue },
 ) {
   return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
@@ -269,6 +316,18 @@ export async function payObligation(
     if (ob.status === "SETTLED" || ob.status === "CANCELLED") throw new UserError("Ese pendiente ya está cerrado.");
     const account = await ownAccount(tx, ws, input.accountId);
     if (account.currency !== ob.currency) throw new UserError(`Elegí una cuenta en ${ob.currency}.`);
+    if (ob.sourceType === "cheque") {
+      if (account.type === "CREDIT_CARD" || account.type === "INVESTMENT") throw new UserError("Elegí una cuenta de dinero para acreditar el cheque.");
+      if (!paidSoFar(ob).isZero() || (input.chequeGrossAmount == null && !dec(input.amount).eq(remaining(ob)))) throw new UserError("El cheque se acredita completo. Revisá su bruto y el impuesto en Registrar cobro.");
+      const values = checkedCheque(input.chequeGrossAmount ?? ob.chequeGrossAmount!, input.chequeTaxRate ?? ob.chequeTaxRate!);
+      assertMoneyPrecision(values.gross, account.currency);
+      assertMoneyPrecision(values.tax, account.currency);
+      await tx.obligation.update({ where: { id: ob.id }, data: { amount: money(values.net), chequeGrossAmount: money(values.gross), chequeTaxRate: values.rate.toFixed(3), chequeAccountId: account.id } });
+      const transactionId = await writeChequeCredit(tx, ws, ob, account.id, values, input.date, input.userId);
+      await refreshStatus(tx, ob.id);
+      return { transactionId, status: "SETTLED" as const, remaining: ZERO };
+    }
+    if (input.chequeGrossAmount != null || input.chequeTaxRate != null) throw new UserError("Ese pendiente no es un cheque.");
     assertMoneyPrecision(input.amount, account.currency);
     const amount = round2(input.amount);
     const left = remaining(ob);
@@ -294,6 +353,7 @@ export async function payObligation(
         obligationId: ob.id,
         transferGroupId: group,
         createdById: input.userId ?? null,
+        receiptMethod: ob.receiptMethod,
       },
     });
     if (group && card?.accountId) {
@@ -370,9 +430,20 @@ export async function linkToPending(db: Db, ws: string, transactionId: string, o
 }
 
 // Corregir algo a futuro (un pendiente): concepto, importe, fecha, categoría y notas.
-export async function updateObligation(db: Db, ws: string, id: string, input: { description: string; amount: MoneyValue; dueDate: Date; categoryId: string | null; notes: string | null }) {
+export async function updateObligation(db: Db, ws: string, id: string, input: { description: string; amount: MoneyValue; dueDate: Date; categoryId: string | null; notes: string | null; chequeTaxRate?: MoneyValue }) {
   const ob = await db.obligation.findFirst({ where: { id, workspaceId: ws }, include: { payments: true } });
   if (!ob) throw new UserError("No encontramos ese pendiente.");
+  if (ob.sourceType === "cheque") return db.$transaction(async (tx) => {
+    await lockWorkspace(tx, ws);
+    const current = await tx.obligation.findFirstOrThrow({ where: { id, workspaceId: ws }, include: { payments: true } });
+    if (current.status !== "PENDING" || !paidSoFar(current).isZero()) throw new UserError("El cheque ya tiene una acreditación o está cerrado. Revisalo en Movimientos.");
+    const description = input.description.trim();
+    if (!description) throw new UserError("Poné un concepto.");
+    await ownCategory(tx, ws, input.categoryId, "INCOME");
+    const values = checkedCheque(input.amount, input.chequeTaxRate ?? current.chequeTaxRate!);
+    return tx.obligation.update({ where: { id }, data: { description, amount: money(values.net), chequeGrossAmount: money(values.gross), chequeTaxRate: values.rate.toFixed(3), dueDate: input.dueDate, economicPeriod: period(input.dueDate), categoryId: input.categoryId, notes: input.notes } });
+  });
+  if (input.chequeTaxRate != null) throw new UserError("Ese pendiente no es un cheque.");
   if (ob.status === "SETTLED" || ob.status === "CANCELLED") throw new UserError("Ese pendiente ya está cerrado.");
   if (ob.sourceType === "card") throw new UserError("El resumen de la tarjeta se arma con sus compras: corregí la compra desde Movimientos.");
   if (ob.sourceType === "grain") throw new UserError("Este cobro es de una venta de cereal: corregilo desde Ventas de cereal.");
@@ -403,6 +474,13 @@ export async function updateObligation(db: Db, ws: string, id: string, input: { 
 export async function deleteObligation(db: Db, ws: string, id: string) {
   const ob = await db.obligation.findFirst({ where: { id, workspaceId: ws }, include: { payments: true } });
   if (!ob) throw new UserError("No encontramos ese pendiente.");
+  if (ob.sourceType === "cheque") return db.$transaction(async tx => {
+    await lockWorkspace(tx, ws);
+    const current = await tx.obligation.findFirst({ where: { id, workspaceId: ws }, include: { payments: true } });
+    if (!current) throw new UserError("No encontramos ese pendiente.");
+    if (current.payments.length) throw new UserError("El cheque ya tiene movimientos: corregilo o eliminalo desde Movimientos.");
+    return tx.obligation.delete({ where: { id } });
+  });
   if (ob.sourceType === "debt") throw new UserError("Es una cuota de un préstamo: corregila acá o eliminá el préstamo desde Deudas y préstamos.");
   if (ob.sourceType === "card") throw new UserError("El resumen de la tarjeta se arma con sus compras: borrá la compra desde Movimientos.");
   if (ob.sourceType === "grain") throw new UserError("Este cobro es de una venta de cereal: borralo desde Ventas de cereal.");
@@ -414,6 +492,13 @@ export async function deleteObligation(db: Db, ws: string, id: string) {
 export async function cancelObligation(db: Db, ws: string, obligationId: string) {
   const ob = await db.obligation.findFirst({ where: { id: obligationId, workspaceId: ws } });
   if (!ob) throw new UserError("No encontramos ese pendiente.");
+  if (ob.sourceType === "cheque") return db.$transaction(async tx => {
+    await lockWorkspace(tx, ws);
+    const current = await tx.obligation.findFirst({ where: { id: obligationId, workspaceId: ws } });
+    if (!current) throw new UserError("No encontramos ese pendiente.");
+    if (current.status === "SETTLED") throw new UserError("Ya está acreditado: anulá el cobro completo desde Movimientos.");
+    return tx.obligation.update({ where: { id: current.id }, data: { status: "CANCELLED" } });
+  });
   if (ob.status === "SETTLED") throw new UserError("Ya está saldado: si fue un error, revertí el pago.");
   return db.obligation.update({ where: { id: ob.id }, data: { status: "CANCELLED" } });
 }
@@ -510,6 +595,9 @@ export async function deleteMovement(db: Db, ws: string, id: string) {
     if (t.type === "DEBT_DISBURSEMENT") throw new UserError("Es la plata de un préstamo: borrá o cancelá el préstamo desde Deudas y préstamos.");
     // Todo lo que se va junto: las dos patas de una transferencia y, si estaba anulado, su anulación.
     const ids = new Set<string>([t.id]);
+    if (t.obligation?.sourceType === "cheque") {
+      for (const leg of await tx.transaction.findMany({ where: { workspaceId: ws, obligationId: t.obligationId }, select: { id: true } })) ids.add(leg.id);
+    }
     if (t.transferGroupId) for (const l of await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId }, select: { id: true } })) ids.add(l.id);
     for (const x of await tx.transaction.findMany({ where: { workspaceId: ws, OR: [{ reversalOfId: { in: [...ids] } }, { id: t.reversalOfId ?? "" }] }, select: { id: true, transferGroupId: true } })) {
       ids.add(x.id);
@@ -527,6 +615,7 @@ export async function deleteMovement(db: Db, ws: string, id: string) {
     for (const obId of obIds) {
       const ob = await tx.obligation.findUnique({ where: { id: obId }, include: { payments: true } });
       if (!ob) continue;
+      if (ob.sourceType === "cheque" && ob.payments.length === 0) { await tx.obligation.delete({ where: { id: ob.id } }); continue; }
       const bornTogether = !ob.recurringRuleId && !ob.sourceType && all.some((x) => x.obligationId === ob.id && Math.abs(x.createdAt.getTime() - ob.createdAt.getTime()) < SAME_LOAD_MS);
       if (bornTogether && ob.payments.length === 0) { await tx.obligation.delete({ where: { id: ob.id } }); continue; }
       await refreshStatus(tx, ob.id);
@@ -542,7 +631,7 @@ export async function updateMovement(
   db: Db,
   ws: string,
   id: string,
-  input: { description: string; categoryId: string | null; effectiveDate: Date; economicPeriod: string; notes: string | null; amount?: MoneyValue | null; accountId?: string | null },
+  input: { description: string; categoryId: string | null; effectiveDate: Date; economicPeriod: string; notes: string | null; amount?: MoneyValue | null; accountId?: string | null; chequeTaxRate?: MoneyValue },
 ) {
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
@@ -551,6 +640,29 @@ export async function updateMovement(
     const paymentDebt = await debtForPayment(tx, ws, t);
     if (structuredDebtPayment(paymentDebt, t)) throw new UserError("Este pago modificó el cronograma o una cancelación de la deuda. No se puede alterar aisladamente desde Movimientos: revisalo en Deudas y préstamos.");
     if (t.reversalOfId || t.reversedBy) throw new UserError("Este movimiento estaba anulado: borralo y cargalo de nuevo.");
+    if (t.obligation?.sourceType === "cheque") {
+      if (t.type !== "INCOME") throw new UserError("El impuesto se corrige desde el ingreso del cheque, junto con su bruto y neto.");
+      const description = input.description.trim();
+      if (!description) throw new UserError("Escribí el concepto.");
+      await ownCategory(tx, ws, input.categoryId, "INCOME");
+      const account = await ownAccount(tx, ws, input.accountId || t.accountId);
+      if (account.currency !== t.currency || account.type === "CREDIT_CARD" || account.type === "INVESTMENT") throw new UserError(`Elegí una cuenta de dinero en ${t.currency}.`);
+      const values = checkedCheque(input.amount ?? t.amount, input.chequeTaxRate ?? t.obligation.chequeTaxRate!);
+      const tax = await tx.transaction.findFirst({ where: { workspaceId: ws, obligationId: t.obligationId, type: "EXPENSE", reversalOfId: null, reversedBy: null } });
+      const common = { accountId: account.id, effectiveDate: input.effectiveDate, economicPeriod: input.economicPeriod };
+      await tx.transaction.update({ where: { id: t.id }, data: { ...common, description: description.slice(0, 140), amount: money(values.gross), chequeTaxRate: values.rate.toFixed(3), categoryId: input.categoryId, notes: input.notes } });
+      if (tax && values.tax.isZero()) await tx.transaction.delete({ where: { id: tax.id } });
+      else if (values.tax.gt(0)) {
+        const category = await chequeTaxCategory(tx, ws);
+        const data = { ...common, description: `Impuesto al cheque · ${description}`.slice(0, 140), amount: money(values.tax), categoryId: category.id };
+        if (tax) await tx.transaction.update({ where: { id: tax.id }, data });
+        else await tx.transaction.create({ data: { ...data, workspaceId: ws, currency: t.currency, type: "EXPENSE", direction: "OUT", obligationId: t.obligationId, createdById: t.createdById } });
+      }
+      await tx.obligation.update({ where: { id: t.obligationId! }, data: { description: description.slice(0, 140), amount: money(values.net), chequeGrossAmount: money(values.gross), chequeTaxRate: values.rate.toFixed(3), chequeAccountId: account.id, categoryId: input.categoryId, notes: input.notes, dueDate: input.effectiveDate, economicPeriod: input.economicPeriod } });
+      await refreshStatus(tx, t.obligationId!);
+      return;
+    }
+    if (input.chequeTaxRate != null) throw new UserError("Ese movimiento no es un cheque.");
     const description = input.description.trim();
     if (!description) throw new UserError("Escribí el concepto.");
     if (input.categoryId && !(await tx.category.findFirst({ where: { id: input.categoryId, workspaceId: ws } }))) throw new UserError("No encontramos esa categoría.");
@@ -588,13 +700,15 @@ export async function updateMovement(
 export async function reverseTransaction(db: DataClient, ws: string, transactionId: string, userId?: string | null) {
   return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
-    const t = await tx.transaction.findFirst({ where: { id: transactionId, workspaceId: ws }, include: { reversedBy: true } });
+    const t = await tx.transaction.findFirst({ where: { id: transactionId, workspaceId: ws }, include: { reversedBy: true, obligation: true } });
     if (!t) throw new UserError("No encontramos ese movimiento.");
     const paymentDebt = await debtForPayment(tx, ws, t);
     if (structuredDebtPayment(paymentDebt, t)) throw new UserError("Este pago modificó el cronograma o una cancelación de la deuda. No se puede alterar aisladamente desde Movimientos: revisalo en Deudas y préstamos.");
     if (t.reversalOfId) throw new UserError("Ese movimiento ya es una reversa.");
     if (t.reversedBy) throw new UserError("Ese movimiento ya fue revertido.");
-    const legs = t.transferGroupId ? await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId } }) : [t];
+    const legs = t.obligation?.sourceType === "cheque"
+      ? await tx.transaction.findMany({ where: { workspaceId: ws, obligationId: t.obligationId, reversalOfId: null, reversedBy: null } })
+      : t.transferGroupId ? await tx.transaction.findMany({ where: { workspaceId: ws, transferGroupId: t.transferGroupId } }) : [t];
     const group = t.transferGroupId ? randomUUID() : null;
     for (const leg of legs) {
       await tx.transaction.create({
@@ -613,6 +727,8 @@ export async function reverseTransaction(db: DataClient, ws: string, transaction
           transferGroupId: group,
           reversalOfId: leg.id,
           notes: leg.type === "DEBT_PAYMENT" ? leg.notes : null,
+          receiptMethod: leg.receiptMethod,
+          chequeTaxRate: leg.chequeTaxRate,
           createdById: userId ?? null,
         },
       });
