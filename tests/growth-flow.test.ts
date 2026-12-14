@@ -14,10 +14,11 @@ import { attachAcquisition, readAttribution, signAttribution } from "@/server/gr
 import { GET, POST } from "@/app/api/crecimiento/route";
 
 let t: Awaited<ReturnType<typeof startTestDb>>;
-beforeAll(async()=>{ process.env.AUTH_SECRET="local-growth-test-secret-not-production"; t=await startTestDb(); context.db=t.db;
+const originalOrigin=process.env.APP_URL, originalSecret=process.env.AUTH_SECRET;
+beforeAll(async()=>{ process.env.APP_URL="http://localhost:3000"; process.env.AUTH_SECRET="local-growth-test-secret-not-production"; t=await startTestDb(); context.db=t.db;
   await t.db.appSetting.create({data:{key:`${CAMPAIGN_PREFIX}instagram-test`,value:{code:"instagram-test",name:"Prueba",source:"instagram",medium:"organic",path:"/",spend:10000}}});
 },60000);
-afterAll(async()=>{await t?.stop();});
+afterAll(async()=>{await t?.stop();if(originalOrigin===undefined)delete process.env.APP_URL;else process.env.APP_URL=originalOrigin;if(originalSecret===undefined)delete process.env.AUTH_SECRET;else process.env.AUTH_SECRET=originalSecret;});
 function request(body: unknown, cookie?: string, origin="http://localhost:3000") {
   return new NextRequest("http://localhost:3000/api/crecimiento",{method:"POST",headers:{origin,"Content-Type":"application/json",...(cookie?{cookie}: {})},body:JSON.stringify(body)});
 }
