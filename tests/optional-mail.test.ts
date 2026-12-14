@@ -156,3 +156,17 @@ it("los opcionales demorados no disparan una falsa alarma de correo transacciona
   await t.db.emailOutbox.create({data:{dedupeKey:"billing/old",purpose:"billing",to:"service@audit.invalid",subject:"Servicio",text:"Servicio",createdAt:old}});
   const critical=await operationsSnapshot(t.db,now);expect(critical.ok).toBe(false);expect(critical.emailAgeMinutes).toBe(360);
 });
+it("guardar otra categoría no cancela una novedad que sigue consentida",async()=>{
+  const {user}=await person("setup",{tips:false});const item=await news();await prepareNewsEmail(t.db,item.id,"owner@audit.invalid",now);
+  expect(await queueOptionalEmails(t.db,now)).toBe(1);
+  await saveCommunicationPreferences(t.db,user.id,{tips:true,news:true,offers:false});
+  expect(await t.db.emailOutbox.count({where:{purpose:"marketing",deliveryState:"queued"}})).toBe(1);
+  expect(await drainOptionalEmails(t.db,now)).toBe(1);expect(send).toHaveBeenCalledOnce();
+});
+it("retirar una categoría conserva la otra y no reactiva una novedad cancelada",async()=>{
+  const {user}=await person("setup",{tips:false});const item=await news();await prepareNewsEmail(t.db,item.id,"owner@audit.invalid",now);await queueOptionalEmails(t.db,now);
+  await saveCommunicationPreferences(t.db,user.id,{tips:true,news:false,offers:false});
+  expect(await t.db.emailOutbox.count({where:{purpose:"marketing",deliveryState:"suppressed"}})).toBe(1);
+  await saveCommunicationPreferences(t.db,user.id,{tips:true,news:true,offers:false});
+  expect(await drainOptionalEmails(t.db,now)).toBe(0);expect(send).not.toHaveBeenCalled();
+});

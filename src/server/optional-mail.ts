@@ -16,7 +16,7 @@ const bodyFor = (kind: "setup" | "first-use") => kind === "setup"
   : { subject: "Empezá con un movimiento sencillo · somosguafra", text: "Tu espacio ya está preparado. Podés empezar cargando una cuenta con su saldo actual y anotando un ingreso o un gasto que ya ocurrió.\n\nLo que todavía falta pagar o cobrar va en Próximos pagos y cobros. Las guías de cada pantalla y el chat Guafra te ayudan a distinguirlo. Todo lo que registrás queda en tu espacio: no hacemos operaciones en tu banco.", path: "/app", label: "Abrir mi espacio" };
 
 // Todos los criterios se vuelven a comprobar al enviar; una fila de cola no autoriza un correo.
-export async function optionalRecipient(db: Db, key: string, now = new Date()) {
+export async function optionalRecipient(db: Db, key: string, now = new Date(), alreadyQueued = false) {
   const event = optionalEmailKind(key);
   if (!event) return null;
   const settings = await optionalEmailSettings(db);
@@ -38,7 +38,7 @@ export async function optionalRecipient(db: Db, key: string, now = new Date()) {
     content = bodyFor("first-use");
   } else {
     const [news, campaign] = await Promise.all([db.productNews.findUnique({where:{id:event.newsId!}}), db.emailCampaign.findUnique({where:{id:`news-${event.newsId}`}})]);
-    if (!news || !campaign || campaign.audience!==`news:${news.id}` || campaign.createdAt < new Date(now.getTime()-7*864e5) || user.createdAt>campaign.createdAt || user.communicationPreference!.updatedAt>campaign.createdAt) return null;
+    if (!news || !campaign || campaign.audience!==`news:${news.id}` || campaign.createdAt < new Date(now.getTime()-7*864e5) || user.createdAt>campaign.createdAt || (!alreadyQueued && user.communicationPreference!.updatedAt>campaign.createdAt)) return null;
     if (news.title!==campaign.subject || news.body!==campaign.body) return null;
     content = {subject:news.title,text:news.body,path:"/novedades",label:"Ver la novedad"};
   }
@@ -51,6 +51,8 @@ async function queueFor(db: Db, userId: string, kind: "setup" | "first-use" | "n
   if (!recipient) return false;
   return db.$transaction(async tx=>{
     await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`optional-mail:${userId}`}))`;
+    const preference=await tx.communicationPreference.findUnique({where:{userId}});
+    if(!preference || preference.consentVersion!==COMMUNICATION_CONSENT_VERSION || preference.updatedAt.getTime()!==recipient.user.communicationPreference!.updatedAt.getTime() || (kind==="news"?!preference.news:!preference.tips))return false;
     if (await tx.emailOutbox.findUnique({where:{dedupeKey:key}})) return false;
     if (await tx.emailOutbox.count({where:{to:recipient.user.email,purpose:"marketing",OR:[{deliveryState:{in:["queued","sending","uncertain"]}},{sentAt:{gte:new Date(now.getTime()-OPTIONAL_EMAIL_WEEK_MS)}}]}})) return false;
     await tx.emailOutbox.create({data:{dedupeKey:key,purpose:"marketing",to:recipient.user.email,subject:recipient.content.subject,text:recipient.content.text,createdAt:now,nextAttemptAt:now}});
@@ -127,7 +129,7 @@ export async function drainOptionalEmails(db: Db, now = new Date(), timeBudgetMs
     const claim={id:row.id,deliveryState:"sending",deliveryToken:token};
     const first=row.firstAttemptAt??(row.attempts?row.createdAt:now);
     if(now.getTime()-first.getTime()>=20*3600_000){await db.emailOutbox.updateMany({where:claim,data:{deliveryState:"uncertain",deliveryToken:null,lastError:"delivery-uncertain-manual-review"}});continue;}
-    const recipient=await optionalRecipient(db,row.dedupeKey,now);
+    const recipient=await optionalRecipient(db,row.dedupeKey,now,true);
     if(!recipient || recipient.user.email!==row.to || recipient.content.subject!==row.subject || recipient.content.text!==row.text){await db.emailOutbox.updateMany({where:claim,data:{deliveryState:"suppressed",deliveryToken:null,lastError:"optional-state-or-consent-changed"}});continue;}
     const last=await db.emailOutbox.findFirst({where:{id:{not:row.id},to:row.to,purpose:"marketing",sentAt:{gte:new Date(now.getTime()-OPTIONAL_EMAIL_WEEK_MS)}},orderBy:{sentAt:"desc"}});
     if(last){await db.emailOutbox.updateMany({where:claim,data:{deliveryState:"queued",deliveryToken:null,nextAttemptAt:new Date(last.sentAt!.getTime()+OPTIONAL_EMAIL_WEEK_MS)}});continue;}
