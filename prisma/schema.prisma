@@ -285,6 +285,8 @@ model Transaction {
   tags            String[]     @default([])
   cardHolder      String? // en tarjetas con adicionales: quién hizo la compra
   notes           String?
+  receiptMethod   String?
+  chequeTaxRate   Decimal? @db.Decimal(6, 3)
   idempotencyKey  String?
   createdById     String?
   createdAt       DateTime     @default(now())
@@ -342,6 +344,10 @@ model Obligation {
   sourceType      String? // "debt" | "card" | "grain" | null
   sourceId        String?
   notes           String?
+  receiptMethod   String?
+  chequeGrossAmount Decimal? @db.Decimal(18, 2)
+  chequeTaxRate     Decimal? @db.Decimal(6, 3)
+  chequeAccountId   String?
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 

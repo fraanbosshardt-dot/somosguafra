@@ -1497,6 +1497,21 @@ input[list]{appearance:none;-webkit-appearance:none}
 .field .paych input[type=radio]:focus{box-shadow:none}
 .field .paych input[type=radio]:focus-visible{outline:2px solid var(--muted);outline-offset:3px;border-radius:50%}
 
+/* Cheques: bruto, descuento y neto con una jerarquía legible también en móvil. */
+.cheque-entry,.cheque-fields{display:flex;flex-direction:column;gap:16px;min-width:0}
+.cheque-entry>p{margin:0}
+.cheque-breakdown{padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.cheque-breakdown dl{margin:0;display:flex;flex-direction:column;gap:12px}
+.cheque-breakdown dl>div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 16px}
+.cheque-breakdown dt{color:var(--muted)}
+.cheque-breakdown dd{margin:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cheque-breakdown .cheque-net{border-top:1px solid var(--line);padding-top:12px;font-weight:600}
+.cheque-net dt{color:var(--fg)}
+.cheque-entry .seg{flex-wrap:wrap;gap:4px}
+.cheque-entry .seg button{min-height:44px;white-space:normal}
+.cheque-entry .field input[name]:focus,.cheque-fields .field input[name]:focus,.cheque-entry .field select:focus{border-color:var(--muted);box-shadow:0 0 0 1px var(--muted)}
+select[name=receiptMethod]:focus{border-color:var(--muted);box-shadow:0 0 0 1px var(--muted)}
+
 /* Disponible compartido con Inicio: resumen compacto, independiente de los filtros. */
 .upcoming-available{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
 .upcoming-available-main{display:flex;flex-direction:column;gap:8px;min-width:0}

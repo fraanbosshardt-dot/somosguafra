@@ -15,6 +15,7 @@ import { ConfirmSubmit } from "@/components/confirm-submit";
 import { Help } from "@/components/help";
 import { PayChoice } from "./pay-choice";
 import { symbolOf } from "@/lib/countries";
+import { ChequeAmountFields } from "@/components/cheque-fields";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -35,10 +36,11 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const accounts = await db.account.findMany({ where: { workspaceId: workspace.id, active: true, currency: ob.currency, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] });
   const left = remaining(ob);
   const inc = ob.direction === "RECEIVABLE";
+  const cheque = ob.sourceType === "cheque";
   // Cuenta propuesta: la del pago que se repite o la de pago de la tarjeta; si no, la primera.
   const rule = ob.recurringRuleId ? await db.recurringRule.findFirst({ where: { id: ob.recurringRuleId, workspaceId: workspace.id }, select: { accountId: true } }) : null;
   const card = ob.sourceType === "card" && ob.sourceId ? await db.creditCard.findFirst({ where: { id: ob.sourceId, workspaceId: workspace.id }, select: { payAccountId: true } }) : null;
-  const preferred = [rule?.accountId, card?.payAccountId].find((id) => id && accounts.some((a) => a.id === id)) ?? undefined;
+  const preferred = [ob.chequeAccountId, rule?.accountId, card?.payAccountId].find((id) => id && accounts.some((a) => a.id === id)) ?? undefined;
   const amountText = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(left.toNumber());
   const today = todayIn(workspace.timezone);
   // Ingresos y gastos que se repiten cambian de monto: por defecto, lo que se carga es el total de esta vez.
@@ -62,8 +64,9 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           <ActionForm action={updateObligationAction} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 12 }}>
             <input type="hidden" name="id" value={ob.id} />
             <label className="field">Concepto<input name="description" defaultValue={ob.description} /></label>
+            {cheque && <ChequeAmountFields currency={ob.currency} initialGross={ob.chequeGrossAmount!.toString()} initialRate={ob.chequeTaxRate!.toString()} />}
             <div className="frow">
-              <label className="field">Importe total<input name="amount" inputMode="decimal" defaultValue={totalText} /></label>
+              {!cheque && <label className="field">Importe total<input name="amount" inputMode="decimal" defaultValue={totalText} /></label>}
               <label className="field">{inc ? "Fecha de cobro" : "Vence el"}<input name="dueDate" type="date" defaultValue={isoDate(ob.dueDate)} /></label>
             </div>
             <label className="field">Categoría<select name="categoryId" defaultValue={ob.categoryId ?? ""}><option value="">Sin categoría</option>{options.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
@@ -95,7 +98,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
       {corregir && fix}
       <div className="card">
         <dl className="kv" style={{ marginBottom: 14 }}>
-          <dt>Total</dt><dd>{formatMoney(ob.amount, ob.currency)}</dd>
+          <dt>{cheque ? "Neto previsto del cheque" : "Total"}</dt><dd>{formatMoney(ob.amount, ob.currency)}</dd>
           <dt>{inc ? "Falta cobrar" : "Falta pagar"}</dt><dd><b>{formatMoney(left, ob.currency)}</b></dd>
           {stmt && <><dt>Pago mínimo</dt><dd>{formatMoney(stmt.minimumAmount, ob.currency)}</dd></>}
         </dl>
@@ -103,16 +106,17 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           <ActionForm action={payObligationAction} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <input type="hidden" name="obligationId" value={ob.id} /><input type="hidden" name="kind" value={inc ? "cobro" : "pago"} />
             {stmt && <PayChoice total={amountText} minimum={new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.min(Number(stmt.minimumAmount), left.toNumber()))} symbol={symbolOf(ob.currency)} interest={stmt.card.financeRate ? `TNA ${Number(stmt.card.financeRate).toString().replace(".", ",")}%` : null} />}
+            {cheque && <><ChequeAmountFields currency={ob.currency} initialGross={ob.chequeGrossAmount!.toString()} initialRate={ob.chequeTaxRate!.toString()} grossName="chequeGrossAmount" /><p className="sub">Confirmá el impuesto real antes de acreditar. Se registran juntos el bruto y el descuento; a tu cuenta entra el neto. No realiza una operación bancaria.</p></>}
             <div className="frow">
-              {!stmt && <label className="field">{inc ? "¿Cuánto cobraste?" : "¿Cuánto pagaste?"}<input name="amount" inputMode="decimal" defaultValue={amountText} /></label>}
+              {!stmt && !cheque && <label className="field">{inc ? "¿Cuánto cobraste?" : "¿Cuánto pagaste?"}<input name="amount" inputMode="decimal" defaultValue={amountText} /></label>}
               <label className="field">Fecha<input name="date" type="date" defaultValue={isoDate(today)} /></label>
             </div>
             <label className="field">{inc ? "Entra en" : "Sale de"}<select name="accountId" defaultValue={preferred}>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
-            {!stmt && <><label className="simtg"><input type="checkbox" name="settle" defaultChecked={settleDefault} /><span><b style={{ fontWeight: 500 }}>Fue el total</b><br /><span className="sub">{inc ? "Si cobraste otro monto (más o menos), queda registrado así y no queda nada pendiente." : "Si la factura vino por otro monto, queda así y no queda nada pendiente."} Destildalo si fue una parte y falta el resto.</span></span></label>
+            {!stmt && !cheque && <><label className="simtg"><input type="checkbox" name="settle" defaultChecked={settleDefault} /><span><b style={{ fontWeight: 500 }}>Fue el total</b><br /><span className="sub">{inc ? "Si cobraste otro monto (más o menos), queda registrado así y no queda nada pendiente." : "Si la factura vino por otro monto, queda así y no queda nada pendiente."} Destildalo si fue una parte y falta el resto.</span></span></label>
             <div className="sub help-line">¿Qué es “Fue el total”? <Help term="total" /></div></>}
             {(recurring || isDebt) && <label className="simtg"><input type="checkbox" name="updateFuture" /><span>Usar este monto para las próximas {isDebt ? "cuotas" : "veces"}</span></label>}
             {isDebt && <p className="sub" style={{ margin: 0 }}>Si la cuota vino distinta (impuestos, seguro, tasa variable), poné lo que pagaste: queda como el valor real de esa cuota en el cronograma.</p>}
-            <div className="acts" style={{ justifyContent: "flex-end" }}><Link className="btn" href="/app/proximos">Cancelar</Link><Submit>{inc ? "Registrar cobro" : "Registrar pago"}</Submit></div>
+            <div className="acts" style={{ justifyContent: "flex-end" }}><Link className="btn" href="/app/proximos">Cancelar</Link><Submit>{cheque ? "Confirmar acreditación" : inc ? "Registrar cobro" : "Registrar pago"}</Submit></div>
           </ActionForm>
         ) : <div className="empty">Necesitás una cuenta activa en {ob.currency}. <Link className="lk" href="/app/cuentas?nueva=1">Crear cuenta</Link></div>}
       </div>
