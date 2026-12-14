@@ -241,3 +241,6 @@
 .adm .growth-spend .field{flex:1;min-width:180px;margin:0}
 .adm .growth-campaigns details[open]>summary{margin-bottom:20px}
 @media(max-width:600px){.adm .growth-form{grid-template-columns:1fr}.adm .growth-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.adm .growth-spend>button{width:100%}}
+
+.optional-mail-panel{display:grid;gap:20px}.optional-mail-panel .card{margin:0}.optional-mail-settings{display:grid;gap:18px;margin-top:24px}.optional-mail-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-block:24px}.optional-mail-stats>div{display:flex;flex-direction:column;gap:8px}.optional-mail-stats b{font-size:24px}.optional-mail-stats span{font-size:13px;line-height:1.5}.optional-news{border-top:1px solid var(--line);padding-block:18px}.optional-news[open]>summary{margin-bottom:18px}.optional-news .simtg{margin-block:16px}.optional-mail-panel summary{overflow-wrap:anywhere}
+@media(max-width:600px){.optional-mail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}

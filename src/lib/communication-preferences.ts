@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-export const COMMUNICATION_CONSENT_VERSION = "2026-11-24";
+export const COMMUNICATION_CONSENT_VERSION = "2026-12-14-optional-v1";
 export type CommunicationChoices = { tips: boolean; news: boolean; offers: boolean };
 export const NO_OPTIONAL_EMAIL: CommunicationChoices = { tips:false,news:false,offers:false };
 export function unsubscribeToken(userId: string, secret = process.env.AUTH_SECRET) {

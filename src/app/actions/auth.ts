@@ -45,6 +45,10 @@ export async function signupAction(_: FormState, fd: FormData): Promise<FormStat
   }
   const { user, workspace: ws } = created;
   await audit("auth.signup", { userId: user.id, workspaceId: ws.id, meta: { via: "email" } });
+  if (fd.get("tips") === "on" || fd.get("news") === "on") {
+    try { const { saveCommunicationPreferences } = await import("@/server/communication-preferences"); await saveCommunicationPreferences(db,user.id,{tips:fd.get("tips")==="on",news:fd.get("news")==="on",offers:false},"signup"); }
+    catch (error) { reportError("communications.signup",error); }
+  }
   await linkReferral(user.id);
   const { attachAcquisition } = await import("@/server/growth");
   await attachAcquisition(user.id);

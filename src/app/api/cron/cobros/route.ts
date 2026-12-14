@@ -14,5 +14,11 @@ export async function GET(req: Request) {
   if(Date.now()-started<165_000) await runSupportOverdueAlerts(getDb()).catch(async () => {
     try {await getDb().auditLog.create({data:{action:"support.alert_failed",meta:{retry:"next scheduled run"}}});} catch {}
   });
+  if (Date.now()-started<160_000) {
+    const { runOptionalEmailMaintenance } = await import("@/server/optional-mail");
+    await runOptionalEmailMaintenance(getDb()).catch(async () => {
+      try { await getDb().auditLog.create({data:{action:"optional-email.failed",meta:{retry:"next scheduled run"}}}); } catch {}
+    });
+  }
   return Response.json(result, { status: result.ok ? 200 : 503, headers: { "cache-control": "no-store" } });
 }

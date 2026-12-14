@@ -74,6 +74,7 @@ const ACTIONS: Record<string, string> = {
   "admin.subscription_canceled": "Canceló una suscripción", "admin.ticket_answered": "Respondió una consulta", "admin.ticket_closed": "Cerró una consulta",
   "admin.ticket_priority": "Cambió la prioridad de una consulta", "admin.saved_reply": "Guardó una respuesta", "admin.saved_reply_removed": "Borró una respuesta guardada",
   "admin.announcement_saved": "Publicó un aviso", "admin.announcement_removed": "Sacó el aviso", "admin.campaign_sent": "Mandó un correo masivo",
+  "admin.optional_mail_settings": "Cambió los correos opcionales", "admin.optional_news_prepared": "Programó una novedad por correo", "optional-email.failed": "Falló el procesamiento de correos opcionales",
   "admin.news_published": "Publicó una novedad", "admin.news_removed": "Borró una novedad", "admin.cost_added": "Agregó un gasto", "admin.cost_removed": "Borró un gasto",
   "admin.plans_saved": "Cambió precios o funciones", "admin.system_saved": "Cambió los ajustes del sistema", "admin.member_added": "Sumó a alguien al equipo",
   "admin.member_role": "Cambió un rol del equipo", "admin.member_removed": "Sacó a alguien del equipo", "admin.session_revoked": "Cerró una sesión del panel",

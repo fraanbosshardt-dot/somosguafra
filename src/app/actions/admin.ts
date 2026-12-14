@@ -272,7 +272,7 @@ export async function adminClearAnnouncementAction() {
 
 export async function adminSendCampaignAction(_: FormState, _fd: FormData): Promise<FormState> {
   await requireAdmin("owner");
-  return { error: "Los correos de Somos Guafra son exclusivamente transaccionales. Las campañas están deshabilitadas." };
+  return { error: "Los envíos libres no están habilitados. Usá Comunicaciones → Correos opcionales para consejos de inicio y novedades con consentimiento." };
 }
 
 export async function adminAddNewsAction(_: FormState, fd: FormData): Promise<FormState> {
