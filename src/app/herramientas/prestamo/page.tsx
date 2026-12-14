@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { PrestamoCalc } from "@/components/tools/prestamo-calc";
 import { jsonLd, SITE } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Calculadora de préstamos: cuota, intereses y cronograma",
   description: "Calculá la cuota de un préstamo con sistema francés, alemán o americano. Cronograma completo con capital e intereses, total a pagar y TEA equivalente. Gratis.",
   alternates: { canonical: "/herramientas/prestamo" },
-};
+});
 
 const FAQ: [string, string][] = [
   ["¿Qué diferencia hay entre el sistema francés y el alemán?", "En el francés pagás siempre la misma cuota y al principio es casi todo interés. En el alemán devolvés lo mismo de capital cada mes, así que la cuota empieza más alta y va bajando; en total pagás menos intereses."],
@@ -31,7 +32,7 @@ export default function PrestamoPage() {
       <section className="lp-band"><div className="lp-w lp-sec">
         <h2>Preguntas frecuentes</h2>
         <div className="lp-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link className="ws-btn pri" href="/registro">Seguir mis deudas en Somos Guafra</Link><Link className="ws-btn" href="/glosario">Ver el glosario</Link></div>
+        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link prefetch={false} className="ws-btn pri" href="/empezar?funcion=deudas">Seguir mis deudas en Somos Guafra</Link><Link className="ws-btn" href="/glosario">Ver el glosario</Link></div>
       </div></section>
     </PublicShell>
   );

@@ -2,7 +2,7 @@
 // El nombre de la marca y los datos del titular salen de src/lib/brand.ts.
 import { BRAND } from "@/lib/brand";
 
-export type LegalDoc = { title: string; short: string; intro: string; sections: [string, string][] };
+export type LegalDoc = { updated?: string; title: string; short: string; intro: string; sections: [string, string][] };
 const N = BRAND.name;
 const TITULAR = `${BRAND.owner}, CUIT ${BRAND.cuit}, ${BRAND.country}`;
 const CONTACTO = "el formulario de Contacto del sitio (/contacto)";
@@ -32,6 +32,7 @@ export const LEGAL: Record<string, LegalDoc> = {
     ],
   },
   privacidad: {
+    updated: "14/12/2026",
     title: "Política de privacidad",
     short: "Privacidad",
     intro: "Qué datos guardamos, para qué, y cómo los cuidamos. La versión corta: tus datos son tuyos, no los vendemos y nunca te pedimos la clave del banco.",
@@ -42,6 +43,7 @@ export const LEGAL: Record<string, LegalDoc> = {
       ["Qué no guardamos", `Nunca te pedimos ni guardamos contraseñas de bancos, billeteras o tarjetas, ni números completos de tarjeta. Tu contraseña de ${N} se guarda como un hash que no se puede revertir. Los pagos los procesa Mercado Pago: nosotros no vemos los datos de tu tarjeta.`],
       ["Para qué los usamos", "Para que la aplicación funcione, calcular tus saldos y proyecciones, enviarte las comunicaciones de cuenta y pagos, mostrarte los avisos de la app o las notificaciones de dispositivo que actives, responder tus consultas, prevenir fraudes y mejorar el servicio. No vendemos ni alquilamos tus datos y no los usamos para publicidad de terceros."],
       ["Comunicaciones por correo", "Usamos el correo para bienvenida, confirmación de cuenta, recuperación y seguridad del acceso, pagos, avisos sobre el vencimiento del acceso gratuito y respuestas a consultas. Los consejos de uso, novedades y ofertas son opcionales: solo se habilitan con las preferencias que elijas expresamente en Configuración. Podés retirar ese consentimiento desde la app o el enlace de baja de cada correo opcional. Para orientar la ayuda usamos el estado de configuración y contratación, sin incluir saldos ni movimientos en estos mensajes. No enviamos resúmenes de tus finanzas por correo."],
+      ["Origen de registros con permiso", "Con tu aceptación opcional podemos relacionar una campaña propia con el registro y estados generales de uso y contratación para medir su resultado. No incorporamos contenidos financieros a esa medición ni los enviamos a plataformas publicitarias. Podés rechazarla, desactivarla desde Cookies y ejercer tus derechos por Contacto; no afecta el servicio ni autoriza mensajes comerciales."],
       ["Proveedores y espacios compartidos", "Usamos Vercel para alojar la app, Railway para la base de datos, Resend para enviar correos, Mercado Pago para procesar pagos y Google si elegís ese inicio de sesión. Cada proveedor recibe los datos necesarios para esa función. Algunos pueden procesarlos fuera de Argentina. Si invitás a alguien a tu espacio, esa persona accede a su información según el permiso que le asignes. También podemos entregar información cuando lo exija una autoridad competente."],
       ["Cómo los protegemos", "Conexión cifrada (HTTPS), contraseñas guardadas como hashes, secretos de verificación en dos pasos cifrados, verificación en dos pasos opcional, permisos por rol y registro de acciones del equipo. Desde Configuración podés descargar una copia de tus datos."],
       ["Tus derechos", "Podés acceder, corregir, actualizar o eliminar tus datos cuando quieras, en forma gratuita, de acuerdo con la Ley 25.326 de Protección de los Datos Personales. Desde Configuración podés descargar todos tus datos o borrar tu cuenta. La Agencia de Acceso a la Información Pública, órgano de control de la Ley 25.326, atiende las denuncias y reclamos por incumplimientos."],
@@ -67,6 +69,7 @@ export const LEGAL: Record<string, LegalDoc> = {
     ],
   },
   cookies: {
+    updated: "14/12/2026",
     title: "Política de cookies",
     short: "Cookies",
     intro: "Qué guardamos en tu navegador para la sesión, la seguridad, las preferencias y las invitaciones. Sin cookies publicitarias.",
@@ -76,7 +79,9 @@ export const LEGAL: Record<string, LegalDoc> = {
       ["Sesión y seguridad", "somosguafra_session mantiene tu sesión: dura 12 horas, o hasta 30 días si elegís recordarla. somosguafra_in dura lo mismo y solo indica que hay una sesión para adaptar los botones del sitio. somosguafra_admin es exclusiva del equipo y dura 8 horas. somosguafra_g protege el inicio de sesión con Google y vence a los 10 minutos."],
       ["Compras, invitaciones y referidos", "somosguafra_after recuerda durante 30 minutos el destino elegido antes de ingresar o registrarte. somosguafra_purchase conserva durante 30 minutos una intención de contratación firmada con el ciclo y el importe mostrado, para continuar después del acceso sin cambiar el precio silenciosamente. somosguafra_invite conserva durante 1 hora una invitación a un espacio. Si llegás con un enlace de referido, somosguafra_ref guarda su código hasta 30 días para reconocer la invitación al crear tu cuenta; se elimina cuando se utiliza. Estas cookies no se usan para publicidad entre sitios."],
       ["Chat de asistencia", "somosguafra_chat es una cookie técnica, HttpOnly, que identifica las conversaciones de un visitante durante hasta 30 días. Solo se crea al abrir Guafra, no se usa para publicidad. Al borrarla perdés el acceso local a conversaciones de visitante; los casos derivados pueden abrirse desde su enlace privado por correo. Los casos de una cuenta requieren iniciar sesión."],
+      ["Continuar desde una herramienta", "somosguafra_feature recuerda durante hasta una hora la función elegida al tocar el botón para continuar en tu cuenta. Es una cookie técnica, HttpOnly: no guarda cálculos, importes ni datos financieros y se consume al completar el ingreso o la bienvenida."],
       ["Preferencias del dispositivo", "Guardamos el tema claro u oscuro, el tamaño de letra y los pasos omitidos de la guía inicial en el almacenamiento local del navegador. Omitir un paso no modifica datos ni proyecciones. Se conservan hasta que los cambies o borres los datos del sitio. También recordamos qué guías paso a paso ya se mostraron, con claves guafra:guia y sin datos financieros; podés reabrirlas desde cada pantalla. Esta preferencia dura hasta que borres el almacenamiento local y puede variar entre dispositivos. Son distintos de las cookies de sesión."],
+      ["Medición opcional de campañas", "Si llegás desde un enlace de campaña, podés permitir la medición propia de su recorrido. Solo después de aceptar se crea somosguafra_attribution (HttpOnly, hasta 30 días), con un identificador aleatorio y la campaña. Relacionamos ese origen con un registro nuevo, primera acción, prueba, retorno y existencia de un cobro aprobado, sin copiar importes ni conceptos financieros. No se envía a Meta, Google Ads ni terceros publicitarios. somosguafra_measurement recuerda tu elección hasta 30 días. Podés desactivarla desde esta página: se elimina la cookie de atribución y cesa la atribución futura en ese navegador; esto no borra registros ya incorporados. Podés solicitar acceso o eliminación por Contacto. No habilita correos comerciales."],
       ["Las que no usamos", "No usamos cookies de publicidad, de redes sociales ni de seguimiento entre sitios. No vendemos información de navegación."],
       ["Medición de visitas", "En las páginas públicas del sitio (no dentro de la app) contamos visitas de forma agregada con Vercel Web Analytics, que no usa cookies ni guarda datos que te identifiquen. Sirve para saber qué páginas se leen más."],
       ["Cómo borrarlas", "Podés borrar las cookies desde la configuración de tu navegador. Si borrás la de sesión, vas a tener que ingresar de nuevo."],

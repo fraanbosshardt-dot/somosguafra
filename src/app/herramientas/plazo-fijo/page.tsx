@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { PlazoFijoCalc } from "@/components/tools/more-calcs";
 import { jsonLd, SITE } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Calculadora de plazo fijo: cuánto ganás con tu TNA",
   description: "Calculá cuánto ganás con un plazo fijo según la TNA y los días, cuánto cobrás al vencer y cuánto juntás si lo renovás. Con la TEA equivalente. Gratis y sin registro.",
   alternates: { canonical: "/herramientas/plazo-fijo" },
-};
+});
 
 const FAQ: [string, string][] = [
   ["¿Cómo se calcula el interés de un plazo fijo?", "Se multiplica el monto por la TNA y por la cantidad de días dividida 365. Por ejemplo, 100.000 al 36% durante 30 días ganan unos 2.959."],
@@ -31,7 +32,7 @@ export default function Page() {
       <section className="lp-band"><div className="lp-w lp-sec">
         <h2>Preguntas frecuentes</h2>
         <div className="lp-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link className="ws-btn pri" href="/registro">Seguir tus inversiones en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
+        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link prefetch={false} className="ws-btn pri" href="/empezar?funcion=inversiones">Seguir tus inversiones en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
       </div></section>
     </PublicShell>
   );

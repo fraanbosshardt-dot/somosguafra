@@ -1,5 +1,6 @@
 "use client";
 // Partes interactivas de la landing: la prueba de cuotas y el selector de precios.
+import { installmentAdvice } from "@/lib/installment-advice";
 import { useState } from "react";
 import { usePublicPlan } from "./app-cta";
 import Link from "next/link";
@@ -38,8 +39,9 @@ export function CuotasDemo() {
       </div>
       <div className={`lx-verdict ${tone}`} role="status" aria-live="polite">
         <b>{!ok ? "No te alcanza" : justo ? "Te alcanza, pero justo" : "Te alcanza"}</b>
-        <span>Cuota de {fmt(cuota)} por mes. {ok ? `Te quedan ${fmt(queda)} libres cada mes.` : `Te faltarían ${fmt(-queda)} por mes. Probá con más cuotas.`}</span>
+        <span>Cuota de {fmt(cuota)} por mes. {ok ? `Te quedan ${fmt(queda)} libres cada mes.` : `Te faltarían ${fmt(-queda)} por mes. ${installmentAdvice(cobro, fijos)}`}</span>
       </div>
+      <p className="ws-fine">Estimación con ingresos y gastos constantes, sin intereses ni aumentos futuros.</p>
       <Link className="lx-more" href="/herramientas/cuotas">Ver la calculadora completa, mes a mes →</Link>
     </div>
   );

@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
@@ -7,11 +8,11 @@ import { AppCta } from "@/components/app-cta";
 import { BRAND } from "@/lib/brand";
 import { jsonLd } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Para productores agropecuarios: ventas de granos y flujo de caja",
   description: `Cargá tus ventas de soja, maíz, trigo o girasol en quintales o toneladas, con impuestos y descuentos, y mirá tu flujo de caja mes a mes con lo que vas a cobrar. ${BRAND.name} para el campo.`,
   alternates: { canonical: "/productores" },
-};
+});
 
 const POINTS: [IconName, string, string][] = [
   ["grain", "Cada venta con su neto", "Quintales o toneladas, precio por tonelada, impuestos y otros descuentos. El neto se calcula solo."],

@@ -1,13 +1,14 @@
+import { pageMetadata } from "@/lib/seo";
 import type { Metadata } from "next";
 import { getDb } from "@/lib/db";
 import { fmtDate } from "@/lib/dates";
 import { PublicShell } from "@/components/public-shell";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Novedades",
   description: "Todo lo nuevo de Somos Guafra, mes a mes: funciones que se suman, mejoras en el celular y cambios que nos pidieron quienes la usan todos los días.",
   alternates: { canonical: "/novedades" },
-};
+});
 export const revalidate = 300;
 
 export default async function News() {

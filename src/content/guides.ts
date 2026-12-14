@@ -1,6 +1,6 @@
 // Guías prácticas del sitio (para buscadores y para quien recién empieza). Información general, no asesoramiento.
 export type Guide = {
-  slug: string; title: string; description: string; date: string; minutes: number; tag: string;
+  slug: string; title: string; description: string; date: string; updated?: string; minutes: number; tag: string;
   intro: string; sections: { h: string; p: string[] }[]; cta: { href: string; label: string };
 };
 
@@ -24,7 +24,7 @@ export const GUIDES: Guide[] = [
     slug: "conviene-pagar-en-cuotas",
     title: "¿Conviene pagar en cuotas o de contado?",
     description: "Cuándo conviene comprar en cuotas sin interés, cuándo conviene el descuento de contado y cómo saber si las cuotas te entran todos los meses.",
-    date: "2026-11-10", minutes: 4, tag: "Tarjetas",
+    date: "2026-11-10", updated: "2026-12-14", minutes: 4, tag: "Tarjetas",
     intro: "La respuesta depende de tres cosas: si las cuotas tienen interés, si hay descuento por pagar de contado y si la cuota te entra todos los meses, no solo el primero.",
     sections: [
       { h: "Cuotas sin interés", p: ["Si el precio en cuotas es igual al de contado, las cuotas te permiten pagar de a poco con la misma plata. Con precios que suben mes a mes, además, cada cuota pesa menos que la anterior en tu bolsillo.", "La condición es que la cuota te entre todos los meses: si se suma a otras cuotas y algún mes no llegás, terminás pagando intereses en la tarjeta, que suelen ser de los más altos."] },
@@ -38,7 +38,7 @@ export const GUIDES: Guide[] = [
     slug: "que-es-el-cft",
     title: "Qué es el CFT y por qué importa más que la tasa",
     description: "El costo financiero total (CFT) suma intereses, impuestos, seguros y comisiones. Por qué es el número correcto para comparar préstamos y compras en cuotas.",
-    date: "2026-11-10", minutes: 3, tag: "Préstamos",
+    date: "2026-11-10", updated: "2026-12-14", minutes: 3, tag: "Préstamos",
     intro: "Dos préstamos con la misma tasa pueden costar muy distinto. El CFT es el número que lo muestra.",
     sections: [
       { h: "TNA, TEA y CFT", p: ["La TNA (tasa nominal anual) es la tasa \"de lista\". La TEA (tasa efectiva anual) muestra lo que pagás en un año cuando los intereses se suman mes a mes. El CFT suma además impuestos, seguros, comisiones y otros cargos."] },
@@ -51,7 +51,7 @@ export const GUIDES: Guide[] = [
     slug: "impuesto-al-cheque-venta-de-granos",
     title: "Impuesto al cheque en la venta de granos: cómo calcular el neto",
     description: "Cómo calcular lo que realmente te queda de una venta de soja, maíz o trigo: precio por tonelada, quintales, impuesto al cheque y otros descuentos.",
-    date: "2026-11-10", minutes: 4, tag: "Agro",
+    date: "2026-11-10", updated: "2026-12-14", minutes: 4, tag: "Agro",
     intro: "Entre lo que dice el boleto y lo que llega a la cuenta hay varios descuentos. Saber el neto de cada venta te deja planificar el mes con números reales.",
     sections: [
       { h: "Del precio al bruto", p: ["El bruto es la cantidad vendida por el precio. Recordá que 1 tonelada son 10 quintales: si vendés 700 quintales a $ 340.000 la tonelada, son 70 toneladas y el bruto es de $ 23.800.000."] },
@@ -79,7 +79,7 @@ export const GUIDES: Guide[] = [
     slug: "como-funciona-el-plazo-fijo",
     title: "Cómo funciona un plazo fijo y cuánto ganás",
     description: "Qué es un plazo fijo, cómo se calcula el interés con la TNA, qué es la TEA y cuándo conviene renovar capital más intereses.",
-    date: "2026-11-11", minutes: 4, tag: "Inversiones",
+    date: "2026-11-11", updated: "2026-12-14", minutes: 4, tag: "Inversiones",
     intro: "Le prestás plata al banco por un tiempo fijo y te la devuelve con intereses. Es de las inversiones más simples, y entender la tasa te ayuda a comparar.",
     sections: [
       { h: "Cómo se calcula", p: ["El interés es: monto × TNA × días / 365. Con 100.000 al 36% anual durante 30 días ganás unos 2.959.", "La TNA es la tasa que informa el banco. No es lo que ganás en un año, salvo que dejes la plata 365 días seguidos."] },
@@ -105,7 +105,7 @@ export const GUIDES: Guide[] = [
     slug: "como-salir-de-deudas",
     title: "Cómo salir de las deudas paso a paso",
     description: "Un plan simple para salir de deudas: listarlas, frenar las nuevas, elegir cuál pagar primero (método avalancha o bola de nieve) y evitar el pago mínimo.",
-    date: "2026-11-11", minutes: 5, tag: "Deudas",
+    date: "2026-11-11", updated: "2026-12-14", minutes: 5, tag: "Deudas",
     intro: "Salir de deudas no depende de un truco, sino de un orden. Con una lista y un criterio para elegir cuál pagar primero, cada mes avanzás.",
     sections: [
       { h: "1. Hacé la lista completa", p: ["Anotá cada deuda con lo que debés, la cuota, la tasa y el vencimiento: tarjetas, préstamos, cuotas, lo que le debés a alguien. Ver todo junto da miedo, pero es el primer paso para ordenarlo."] },
@@ -118,3 +118,21 @@ export const GUIDES: Guide[] = [
 ];
 
 export const guideBySlug = (slug: string) => GUIDES.find((g) => g.slug === slug);
+
+const RELATED: Record<string, string[]> = {
+  "como-organizar-el-sueldo": ["regla-50-30-20", "fondo-de-emergencia", "como-salir-de-deudas"],
+  "conviene-pagar-en-cuotas": ["que-es-el-cft", "como-salir-de-deudas", "como-organizar-el-sueldo"],
+  "que-es-el-cft": ["conviene-pagar-en-cuotas", "como-salir-de-deudas", "como-funciona-el-plazo-fijo"],
+  "impuesto-al-cheque-venta-de-granos": ["como-organizar-el-sueldo", "fondo-de-emergencia", "como-funciona-el-plazo-fijo"],
+  "fondo-de-emergencia": ["regla-50-30-20", "como-organizar-el-sueldo", "como-funciona-el-plazo-fijo"],
+  "como-funciona-el-plazo-fijo": ["fondo-de-emergencia", "que-es-el-cft", "regla-50-30-20"],
+  "regla-50-30-20": ["como-organizar-el-sueldo", "fondo-de-emergencia", "como-salir-de-deudas"],
+  "como-salir-de-deudas": ["que-es-el-cft", "conviene-pagar-en-cuotas", "regla-50-30-20"],
+};
+export function relatedGuides(slug: string) { return (RELATED[slug] ?? []).flatMap(s => { const g = guideBySlug(s); return g ? [g] : []; }); }
+export function guideResources(slug: string): {label: string; href: string}[] {
+  if (slug === "impuesto-al-cheque-venta-de-granos") return [{ label: "ARCA: impuesto sobre créditos y débitos y beneficios fiscales", href: "https://www.afip.gov.ar/creditosyDebitos/" }];
+  if (slug === "como-funciona-el-plazo-fijo") return [{ label: "BCRA: comparador de tasas de plazos fijos", href: "https://www.bcra.gob.ar/plazos-fijos-online/" }];
+  if (["que-es-el-cft", "conviene-pagar-en-cuotas", "como-salir-de-deudas"].includes(slug)) return [{ label: "BCRA: transparencia de productos financieros", href: "https://www.bcra.gob.ar/regimen-de-transparencia/" }];
+  return [];
+}

@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { Reveal } from "@/components/landing-fx";
 import { GUIDES } from "@/content/guides";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Guías de finanzas personales",
   description: "Guías cortas y prácticas: cómo organizar el sueldo, si conviene pagar en cuotas, qué es el CFT y cómo calcular el neto de una venta de granos.",
   alternates: { canonical: "/guias" },
-};
+});
 
 export default function Guides() {
   return (

@@ -1,3 +1,4 @@
+import { FEATURE_COOKIE, featureIntent } from "@/lib/feature-intent";
 import { reportError } from "@/lib/diagnostics";
 import "server-only";
 import { cache } from "react";
@@ -112,6 +113,13 @@ export async function landingPath(fallback: string) {
   if (after && (/^\/suscribirme\?ciclo=(mensual|anual)$/.test(after) || /^\/pagos\/volver\?espacio=[a-zA-Z0-9_-]{1,100}$/.test(after) || /^\/soporte\/abrir\?caso=[a-zA-Z0-9-]{3,100}$/.test(after))) {
     try { jar.delete("somosguafra_after"); } catch { /* en una página no se puede borrar: vence sola */ }
     return after;
+  }
+  // Se conserva durante la bienvenida. Invitaciones y pagos mantienen prioridad.
+  const feature = featureIntent(jar.get(FEATURE_COOKIE)?.value);
+  if (feature && fallback === "/app") {
+    // El controlador comprueba si terminó la bienvenida antes de consumirla.
+    // También cubre cuentas existentes que se registraron pero no terminaron ese paso.
+    return `/empezar?funcion=${jar.get(FEATURE_COOKIE)!.value}`;
   }
   return fallback;
 }

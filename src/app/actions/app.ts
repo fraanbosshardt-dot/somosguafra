@@ -7,7 +7,7 @@ import QRCode from "qrcode";
 import { lockWorkspace } from "@/server/workspace-lock";
 import { resourceQuotaAvailable } from "@/server/resource-quota";
 import { getDb } from "@/lib/db";
-import { audit, canUse, requireUser, requireWritableWorkspace as requireWorkspace } from "@/lib/auth/session";
+import { audit, canUse, landingPath, requireUser, requireWritableWorkspace as requireWorkspace } from "@/lib/auth/session";
 import { quarterHour, reserveSecurityAttempt } from "@/server/security-limits";
 import { consumeTotp } from "@/server/totp-check";
 import { parseAmount } from "@/lib/money";
@@ -101,7 +101,7 @@ export async function finishOnboardingAction(_: FormState, fd: FormData): Promis
   } catch (e) {
     return fail(e);
   }
-  redirect("/app");
+  redirect(await landingPath("/app"));
 }
 
 // ---------- Cuentas ----------

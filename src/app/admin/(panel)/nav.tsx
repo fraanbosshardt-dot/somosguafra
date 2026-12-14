@@ -7,7 +7,7 @@ import { Fragment, useRef } from "react";
 // Escritorio: barra lateral. Celular: sección actual y menú nativo desplegable.
 export function AdminNav({ items }: { items: { href: string; label: string; icon: string }[] }) {
   const groups = [
-    {label:"Negocio", paths:["/admin","/admin/usuarios","/admin/cobros","/admin/finanzas"]},
+    {label:"Negocio", paths:["/admin","/admin/crecimiento","/admin/usuarios","/admin/cobros","/admin/finanzas"]},
     {label:"Atención", paths:["/admin/soporte","/admin/consultas","/admin/comunicaciones"]},
     {label:"Administración", paths:["/admin/sistema","/admin/actividad","/admin/equipo","/admin/ajustes"]},
   ];

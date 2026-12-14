@@ -1,14 +1,15 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
 import { FondoCalc } from "@/components/tools/more-calcs";
 import { jsonLd, SITE } from "@/lib/seo";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Fondo de emergencia: cuánto necesitás y en cuánto llegás",
   description: "Calculá cuánto tendría que tener tu fondo de emergencia según tus gastos fijos, cuántos meses cubrís hoy y en cuánto tiempo llegás a la meta. Gratis y sin registro.",
   alternates: { canonical: "/herramientas/fondo-de-emergencia" },
-};
+});
 
 const FAQ: [string, string][] = [
   ["¿Cuántos meses tiene que cubrir?", "Lo habitual es entre 3 y 6 meses de gastos fijos. Si tus ingresos varían mucho o trabajás por tu cuenta, conviene acercarse a 6 o más."],
@@ -30,7 +31,7 @@ export default function Page() {
       <section className="lp-band"><div className="lp-w lp-sec">
         <h2>Preguntas frecuentes</h2>
         <div className="lp-faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link className="ws-btn pri" href="/registro">Armar tu fondo con un objetivo en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
+        <div className="acts" style={{ marginTop: 28, display: "flex", flexWrap: "wrap", gap: 12 }}><Link prefetch={false} className="ws-btn pri" href="/empezar?funcion=objetivos">Armar tu fondo con un objetivo en Somos Guafra</Link><Link className="ws-btn" href="/herramientas">Más herramientas</Link></div>
       </div></section>
     </PublicShell>
   );

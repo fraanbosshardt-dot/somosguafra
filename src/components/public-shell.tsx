@@ -1,3 +1,4 @@
+import { AcquisitionConsent } from "./acquisition-consent";
 import Link from "next/link";
 import { Brand } from "./brand";
 import { PublicNav } from "./public-nav";
@@ -21,6 +22,7 @@ export function PublicShell({ children, logged = false }: { children: React.Reac
       <a className="site-skip" href="#contenido">Saltar al contenido</a>
       <PublicNav logged={logged} />
       <main id="contenido" tabIndex={-1}>{children}</main>
+      <AcquisitionConsent />
       <SiteFooter />
       {process.env.VERCEL === "1" && <Analytics />}
       <RefCapture /><ChatWidget />

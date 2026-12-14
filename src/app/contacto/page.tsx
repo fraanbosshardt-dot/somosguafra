@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/seo";
 import { SupportGuide } from "@/components/support-guide";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -7,11 +8,11 @@ import { getSession } from "@/lib/auth/session";
 import { BRAND } from "@/lib/brand";
 import { ContactForm } from "./contact-form";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Contacto",
   description: `Escribile al equipo de ${BRAND.name}: soporte, planes y pagos, arrepentimiento, privacidad, reclamos, prensa y alianzas. Recibís un número de caso y un aviso por correo cuando respondemos.`,
   alternates: { canonical: "/contacto" },
-};
+});
 
 const check = <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7" /></svg>;
 

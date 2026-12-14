@@ -1,3 +1,4 @@
+import { pageMetadata } from "@/lib/seo";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PublicShell, Breadcrumbs } from "@/components/public-shell";
@@ -5,11 +6,11 @@ import { Reveal } from "@/components/landing-fx";
 import { Icon, type IconName } from "@/components/icons";
 import { BRAND } from "@/lib/brand";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Herramientas gratis para tus finanzas",
   description: "Calculadoras gratuitas y sin registro: ¿puedo comprarlo en cuotas?, préstamos, plazo fijo, conversor de monedas, fondo de emergencia, presupuesto 50/30/20, glosario y guías.",
   alternates: { canonical: "/herramientas" },
-};
+});
 
 const TOOLS: [string, IconName, string, string][] = [
   ["/herramientas/cuotas", "sliders", "¿Puedo comprarlo en cuotas?", "Poné cuánto tenés, cuánto te sobra por mes y el precio. Te dice si te alcanza y cómo queda tu plata mes a mes."],
@@ -31,6 +32,14 @@ export default function Tools() {
           <p className="ws-eyebrow">Gratis y sin registrarte</p>
           <h1 className="ws-h1">Herramientas para <em>decidir mejor.</em></h1>
           <p className="ws-lead">No guardamos nada de lo que escribís. Si te sirven, en {BRAND.name} las mismas cuentas se hacen solas con tus datos reales.</p>
+        </div>
+      </section>
+      <section className="ws-w tool-journeys" aria-labelledby="tool-journeys-title">
+        <h2 id="tool-journeys-title">¿Qué querés resolver primero?</h2>
+        <div className="gd-list">
+          <div className="gd-card"><Link href="/guias/como-organizar-el-sueldo"><b>Organizar el mes</b><span>Ordená ingresos, gastos y un margen para imprevistos.</span><em>Ver un método sencillo →</em></Link></div>
+          <div className="gd-card"><Link href="/guias/como-salir-de-deudas"><b>Ordenar mis deudas</b><span>Compará costos y elegí qué revisar antes de sumar otra cuota.</span><em>Preparar un plan →</em></Link></div>
+          <div className="gd-card"><Link href="/productores"><b>Planificar ingresos variables</b><span>Separá lo estimado de lo cobrado y revisá cuándo necesitás el dinero.</span><em>Ver cómo organizarlo →</em></Link></div>
         </div>
       </section>
       <section className="ws-w" style={{ paddingBottom: "clamp(64px,8vw,112px)" }}>

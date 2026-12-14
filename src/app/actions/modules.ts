@@ -412,7 +412,7 @@ export async function updateGoalPlanAction(fd: FormData) {
   const { workspace } = await requireWorkspace();
   const g = await getDb().goal.findFirst({ where: { id: str(fd, "goalId"), workspaceId: workspace.id } });
   const m = parseAmount(str(fd, "monthly"));
-  if (g && m) await getDb().goal.update({ where: { id: g.id }, data: { monthlyContribution: m.toFixed(2) } });
+  if (g && m) await editGoal(getDb(), workspace.id, g.id, { name: g.name, target: g.targetAmount, targetDate: g.targetDate, monthly: m });
   revalidatePath("/app/objetivos");
 }
 

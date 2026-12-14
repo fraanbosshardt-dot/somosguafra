@@ -46,6 +46,8 @@ export async function signupAction(_: FormState, fd: FormData): Promise<FormStat
   const { user, workspace: ws } = created;
   await audit("auth.signup", { userId: user.id, workspaceId: ws.id, meta: { via: "email" } });
   await linkReferral(user.id);
+  const { attachAcquisition } = await import("@/server/growth");
+  await attachAcquisition(user.id);
   const { applyProGrant } = await import("@/server/grants");
   await applyProGrant(db, user.email, ws.id);
   await createSession(user.id, { twoFactorVerified: true, remember: true });

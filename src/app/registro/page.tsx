@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { FEATURE_COOKIE, featureIntent } from "@/lib/feature-intent";
 import "@/app/nx.css";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -18,11 +20,13 @@ export const metadata: Metadata = {
 export default async function SignupPage({ searchParams }: { searchParams: Promise<{ google?: string; pro?: string }> }) {
   const { google, pro } = await searchParams;
   if (await getSession()) redirect("/app");
+  const intent = featureIntent((await cookies()).get(FEATURE_COOKIE)?.value);
   return (
     <AuthShell>
       <h1>Creá tu cuenta</h1>
       <p className="sub">¿Ya tenés cuenta? <Link className="lnk" href="/ingresar">Iniciá sesión</Link></p>
       {pro && <p className="notice b" role="status" style={{ margin: "0 0 4px" }}>Creá tu cuenta (o ingresá si ya tenés) y seguís directo a pagar Pro con Mercado Pago.</p>}
+      {intent && !pro && <p className="notice" role="status">Después de crear tu cuenta y elegir tus preferencias, seguimos en {intent.label}. Los importes de la calculadora no se trasladan.</p>}
       <GoogleNotice code={google} />
       <GoogleButton desde="registro" />
       <ActionForm action={signupAction} >

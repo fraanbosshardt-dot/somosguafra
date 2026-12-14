@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
 
 const SECTIONS: { href: string; label: string; icon: string; perm: Perm }[] = [
   { href: "/admin", label: "Resumen", icon: "chart", perm: "operations" },
+  { href: "/admin/crecimiento", label: "Crecimiento", icon: "chart", perm: "operations" },
   { href: "/admin/usuarios", label: "Clientes", icon: "user", perm: "view" },
   { href: "/admin/cobros", label: "Cobros y cupones", icon: "card", perm: "operations" },
   { href: "/admin/soporte", label: "Conversaciones", icon: "help", perm: "support" },
