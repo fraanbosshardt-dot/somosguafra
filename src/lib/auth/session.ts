@@ -117,8 +117,9 @@ export async function landingPath(fallback: string) {
   // Se conserva durante la bienvenida. Invitaciones y pagos mantienen prioridad.
   const feature = featureIntent(jar.get(FEATURE_COOKIE)?.value);
   if (feature && fallback === "/app") {
-    try { jar.delete(FEATURE_COOKIE); } catch { /* lectura de página: vence sola */ }
-    return feature.path;
+    // El controlador comprueba si terminó la bienvenida antes de consumirla.
+    // También cubre cuentas existentes que se registraron pero no terminaron ese paso.
+    return `/empezar?funcion=${jar.get(FEATURE_COOKIE)!.value}`;
   }
   return fallback;
 }

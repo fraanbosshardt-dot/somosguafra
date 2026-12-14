@@ -8,10 +8,11 @@ export async function GET(request: NextRequest) {
   if (!intent) return NextResponse.redirect(new URL("/herramientas", SITE.url), 303);
   const session = await getSession();
   const authenticated = session && (!session.user.totpEnabledAt || session.twoFactorVerified);
-  const response = NextResponse.redirect(new URL(authenticated ? intent.path : session ? "/verificar" : "/registro", SITE.url), 303);
+  const workspace = session?.user.memberships.find(m=>m.workspaceId===session.user.activeWorkspaceId)?.workspace ?? session?.user.memberships.find(m=>m.role==="OWNER")?.workspace ?? session?.user.memberships[0]?.workspace;
+  const destination = authenticated ? workspace?.onboardedAt ? intent.path : "/bienvenida" : session ? "/verificar" : "/registro";
+  const response = NextResponse.redirect(new URL(destination, SITE.url), 303);
   response.headers.set("Cache-Control", "private, no-store");
   response.headers.set("X-Robots-Tag", "noindex, nofollow");
-  const workspace = session?.user.memberships.find(m=>m.workspaceId===session.user.activeWorkspaceId)?.workspace ?? session?.user.memberships[0]?.workspace;
   if (authenticated && workspace?.onboardedAt) response.cookies.delete(FEATURE_COOKIE);
   else response.cookies.set(FEATURE_COOKIE, key!, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 3600 });
   return response;

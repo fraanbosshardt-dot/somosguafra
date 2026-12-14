@@ -18,12 +18,18 @@ it("solo recuerda una función permitida y lleva al registro sin sesión",async(
   const bad=await GET(new NextRequest("http://localhost:3000/empezar?funcion=https://evil.test"));
   expect(new URL(bad.headers.get("location")!).pathname).toBe("/herramientas");
 });
-it("la bienvenida conserva la intención y al terminar la consume",async()=>{
+it("la bienvenida conserva la intención y al terminar delega su consumo al controlador",async()=>{
   state.jar.set(FEATURE_COOKIE,"objetivos");
   expect(await landingPath("/bienvenida")).toBe("/bienvenida");
   expect(state.jar.has(FEATURE_COOKIE)).toBe(true);
-  expect(await landingPath("/app")).toBe("/app/objetivos");
-  expect(state.jar.has(FEATURE_COOKIE)).toBe(false);
+  expect(await landingPath("/app")).toBe("/empezar?funcion=objetivos");
+  expect(state.jar.has(FEATURE_COOKIE)).toBe(true);
+});
+it("una cuenta existente sin bienvenida terminada conserva la función",async()=>{
+  state.session={twoFactorVerified:true,user:{totpEnabledAt:null,activeWorkspaceId:null,memberships:[{workspaceId:"demo",workspace:{onboardedAt:null}}]}};
+  const response=await GET(new NextRequest("http://localhost:3000/empezar?funcion=objetivos"));
+  expect(new URL(response.headers.get("location")!).pathname).toBe("/bienvenida");
+  expect(response.cookies.get(FEATURE_COOKIE)?.value).toBe("objetivos");
 });
 it("invitaciones y contratación conservan su prioridad",async()=>{
   state.jar.set(FEATURE_COOKIE,"objetivos");state.jar.set("somosguafra_after","/suscribirme?ciclo=anual");
