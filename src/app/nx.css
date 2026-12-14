@@ -389,3 +389,5 @@
 
 .nx .obx-track-now{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 .nx .obx-skipall{font-size:13px;font-weight:500}
+
+.auth-optional-emails{border:1px solid var(--line);border-radius:12px;padding:14px;margin-block:4px 12px}.auth-optional-emails summary{cursor:pointer;font-size:14px;line-height:1.5}.auth-optional-emails[open] summary{margin-bottom:16px}.auth-optional-emails .simtg{margin-block:14px;align-items:flex-start}.auth-optional-emails input[type=checkbox]{flex-shrink:0;margin-top:3px}

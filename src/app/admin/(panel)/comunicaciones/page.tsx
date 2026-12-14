@@ -1,3 +1,4 @@
+import { OptionalMailPanel } from "@/components/optional-mail-panel";
 import { AdminSections } from "@/components/admin-sections";
 import { BusinessSegments, TransactionalMailStatus } from "@/components/business-insights";
 import type { Metadata } from "next";
@@ -23,7 +24,7 @@ export default async function Comms() {
   ]);
   return (
     <>
-<PageHead title="Comunicaciones" desc="Avisos dentro de la app y la página de novedades. Sin campañas por correo." />
+<PageHead title="Comunicaciones" desc="Avisos, novedades y correos opcionales con consentimiento." />
 {!owner && <p className="notice a">Tu rol solo puede mirar esta sección.</p>}
 <AdminSections items={[{id:"avisos",label:"Avisos en la app",content:<><div className="card">
         <div className="chead"><h3>Aviso dentro de la app</h3><span className="sub">Aparece arriba de todo, en todas las pantallas</span></div>
@@ -61,6 +62,7 @@ export default async function Comms() {
         ))}</div> : <p className="adm-hint">Todavía no hay novedades publicadas.</p>}
       </div></>},
 {id:"seguimiento",label:"Seguimiento",content:<><BusinessSegments /></>},
+{id:"opcionales",label:"Correos opcionales",content:<OptionalMailPanel owner={owner}/>},
 {id:"correos",label:"Correos de servicio",content:<><TransactionalMailStatus /></>}]}/>
 </>
   );

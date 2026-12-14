@@ -8,7 +8,7 @@ afterAll(async()=>t?.stop());
 it("no convierte cuentas existentes en suscriptoras y guarda solo elecciones expresas",async()=>{
  expect(await t.db.communicationPreference.findUnique({where:{userId:id}})).toBeNull();
  await saveCommunicationPreferences(t.db,id,{tips:true,news:false,offers:false});
- expect(await t.db.communicationPreference.findUnique({where:{userId:id}})).toMatchObject({tips:true,news:false,offers:false,consentVersion:"2026-11-24"});
+ expect(await t.db.communicationPreference.findUnique({where:{userId:id}})).toMatchObject({tips:true,news:false,offers:false,consentVersion:"2026-12-14-optional-v1"});
  expect(await t.db.auditLog.count({where:{userId:id,action:"communications.preferences"}})).toBe(1);
 });
 it("la baja suprime opcionales pendientes y conserva los avisos de pagos",async()=>{

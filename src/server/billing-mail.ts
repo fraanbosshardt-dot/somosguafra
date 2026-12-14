@@ -45,7 +45,7 @@ export async function queueBillingNotice(db: MailDb, ws: string, event: string, 
 export async function drainEmailOutbox(db: Db, limit = 20, timeBudgetMs = 20_000) {
   const deadline = Date.now() + timeBudgetMs;
   if (!process.env.RESEND_API_KEY) return 0;
-  const rows = await db.emailOutbox.findMany({ where: { sentAt: null, deliveryState: { in: ["queued", "sending"] }, nextAttemptAt: { lte: new Date() } }, orderBy: { createdAt: "asc" }, take: limit });
+  const rows = await db.emailOutbox.findMany({ where: { purpose: { not: "marketing" }, sentAt: null, deliveryState: { in: ["queued", "sending"] }, nextAttemptAt: { lte: new Date() } }, orderBy: { createdAt: "asc" }, take: limit });
   let delivered = 0;
   const { sendEmail } = await import("@/lib/email");
   for (const row of rows) {

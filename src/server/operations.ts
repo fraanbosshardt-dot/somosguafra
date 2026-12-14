@@ -3,7 +3,7 @@ import type { Db } from "./ledger";
 export async function operationsSnapshot(db: Db, now = new Date()) {
   const [lastRun, oldestEmail, staleAgreements, pendingReview, uncovered, openSupport, openContacts, uncertainEmails, cancellationIntents, duplicates] = await Promise.all([
     db.auditLog.findFirst({ where: { action: { in: ["cron.cobros", "cron.cobros_partial", "cron.cobros_failed"] } }, orderBy: { createdAt: "desc" } }),
-    db.emailOutbox.findFirst({ where: { sentAt: null, deliveryState: { in: ["queued", "sending"] } }, orderBy: { createdAt: "asc" }, select: { createdAt: true, lastError: true } }),
+    db.emailOutbox.findFirst({ where: { purpose: {not:"marketing"}, sentAt: null, deliveryState: { in: ["queued", "sending"] } }, orderBy: { createdAt: "asc" }, select: { createdAt: true, lastError: true } }),
     db.billingAgreement.count({ where: { status: { in: ["pending", "authorized", "paused"] }, OR: [{ lastReconciledAt: { lt: new Date(now.getTime() - 2 * 36e5) } }, { lastReconciledAt: null, createdAt: { lt: new Date(now.getTime() - 2 * 36e5) } }] } }),
     db.billingAgreement.count({ where: { status: { in: ["creating", "uncertain"] }, updatedAt: { lt: new Date(now.getTime() - 30 * 60_000) } } }),
     // Contar en DB todos los espacios; un take:1000 ocultaba incidentes posteriores.
@@ -19,7 +19,7 @@ export async function operationsSnapshot(db: Db, now = new Date()) {
         ELSE false END, false)`,
     db.supportTicket.count({ where: { status: "OPEN", createdAt: { lt: new Date(now.getTime() - 3 * 864e5) } } }),
     db.contactMessage.count({ where: { status: "OPEN", createdAt: { lt: new Date(now.getTime() - 4 * 864e5) } } }),
-    db.emailOutbox.count({ where: { deliveryState: "uncertain", sentAt: null } }),
+    db.emailOutbox.count({ where: { purpose: {not:"marketing"}, deliveryState: "uncertain", sentAt: null } }),
     db.billingAgreement.count({ where: { cancelRequestedAt: { lt: new Date(now.getTime() - 5 * 60_000) } } }),
     db.$queryRaw<{ count: number }[]>`SELECT COUNT(*)::int AS count FROM (SELECT "workspaceId" FROM "BillingAgreement" WHERE status IN ('authorized', 'paused') GROUP BY "workspaceId" HAVING COUNT(*) > 1) conflicts`,
   ]);

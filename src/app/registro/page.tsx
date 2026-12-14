@@ -33,6 +33,11 @@ export default async function SignupPage({ searchParams }: { searchParams: Promi
         <label className="field">Nombre<input name="name" autoComplete="name" placeholder="Tu nombre" required autoFocus /></label>
         <label className="field">Correo<input name="email" type="email" autoComplete="email" placeholder="nombre@correo.com" required /></label>
         <PasswordStrength />
+        <details className="auth-optional-emails"><summary>Correos opcionales (a elección)</summary>
+          <label className="simtg"><input type="checkbox" name="tips"/><span>Quiero ayuda por correo para completar mi configuración y dar el primer paso.</span></label>
+          <label className="simtg"><input type="checkbox" name="news"/><span>Quiero recibir novedades de Guafra que el equipo publique.</span></label>
+          <p className="pub-note">Máximo un opcional por semana. Podés darte de baja en cada correo o cambiarlo en Configuración. No incluye tus saldos ni movimientos. Si elegís Google, podés configurar estas opciones después de ingresar.</p>
+        </details>
         <label className="simtg">
           <input type="checkbox" name="terms" required />
           <span>Acepto los <Link className="lnk" href="/terminos" target="_blank">términos y condiciones</Link> y la <Link className="lnk" href="/privacidad" target="_blank">política de privacidad</Link>.</span>
