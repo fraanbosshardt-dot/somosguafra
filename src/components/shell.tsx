@@ -134,6 +134,7 @@ export function Shell({ children, modules, overdue, userName, plan, isAdmin, log
             <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
               <div className="avatar" style={{ width: 44, height: 44, fontSize: 16, margin: 0 }}>{initials}</div>
               <div><h2>{userName}</h2><p className="sub" style={{ margin: 0, color: "var(--muted)" }}>Plan {plan === "PRO" ? "Pro" : "Gratis"}</p></div>
+              <button type="button" className="ibtn" style={{ marginLeft: "auto" }} aria-label="Cerrar este menú" onClick={() => setMenu(false)}><Icon name="close" /></button>
             </div>
             {spaces.length > 1 && switchSpace && (
               <div className="spaces" role="group" aria-label="Espacio que ves">
@@ -152,8 +153,7 @@ export function Shell({ children, modules, overdue, userName, plan, isAdmin, log
             </div>
             <div className="account-mobile-preferences"><span>Modo claro u oscuro</span><ThemeButton /></div>
             <div className="acts">
-              <form action={logout}><button className="btn" type="submit">Cerrar sesión</button></form>
-              <button className="btn ghost" onClick={() => setMenu(false)}>Cerrar</button>
+              <form action={logout}><button className="btn logout" type="submit">Cerrar sesión</button></form>
             </div>
           </aside>
         </>

@@ -40,7 +40,9 @@ export default async function Debts({ searchParams }: { searchParams: Promise<{ 
         ))}</div>
       )}
       <div className="card">
-        <details className="more" open={active.length === 0}>
+        {/* Vacío: un mensaje corto y el botón, en vez de arrancar con todo el formulario abierto */}
+        {active.length === 0 && <p className="sub" style={{ marginTop: 0 }}>No tenés deudas ni préstamos activos. Si tenés uno, cargalo y te mostramos cuotas, pagos y lo que falta.</p>}
+        <details className="more">
           <summary>+ Nueva deuda o préstamo</summary>
           <ActionForm action={createDebtAction} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 640 }}>
             <DebtFormFields accounts={accounts} today={isoDate(today)} baseCurrency={cur} />

@@ -7,6 +7,7 @@ import { createMovementAction } from "@/app/actions/app";
 import type { quickAddData } from "@/server/quick-add";
 import { Icon, type IconName } from "@/components/icons";
 import { ICON_TONE, type CatIcon } from "@/lib/category-icon";
+import { showAmount, typeAmount } from "@/lib/quick-amount";
 
 type Kind = "EXPENSE" | "INCOME";
 type Data = Awaited<ReturnType<typeof quickAddData>>;
@@ -15,7 +16,8 @@ export function openQuickAdd(kind: Kind = "EXPENSE") {
   window.dispatchEvent(new CustomEvent("somosguafra:quick", { detail: { kind } }));
 }
 
-const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "000", "0", "del"];
+// Teclado: la coma permite centavos y "000" sigue para montos grandes. Borrar está al lado del importe.
+const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", "0", "000"];
 
 export function QuickAdd() {
   const [open, setOpen] = useState(false);
@@ -43,8 +45,9 @@ export function QuickAdd() {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
-      else if (/^[0-9]$/.test(e.key)) setAmount((a) => (a + e.key).replace(/^0+/, "").slice(0, 11));
-      else if (e.key === "Backspace") setAmount((a) => a.slice(0, -1));
+      else if (/^[0-9]$/.test(e.key)) setAmount((a) => typeAmount(a, e.key));
+      else if (e.key === "," || e.key === ".") setAmount((a) => typeAmount(a, ","));
+      else if (e.key === "Backspace") setAmount((a) => typeAmount(a, "del"));
     };
     window.addEventListener("keydown", onKey);
     setTimeout(() => sheet.current?.focus(), 0);
@@ -57,8 +60,10 @@ export function QuickAdd() {
   const acc = data?.accounts.find((a) => a.id === account);
   if (!open) return null;
 
-  const press = (k: string) => setAmount((a) => (k === "del" ? a.slice(0, -1) : (a + k).replace(/^0+/, "").slice(0, 11)));
-  const shown = amount ? Number(amount).toLocaleString("es-AR") : "0";
+  const press = (k: string) => setAmount((a) => typeAmount(a, k));
+  const shown = showAmount(amount);
+  const sendAmount = amount.replace(/,$/, "");
+  const hasAmount = Number(sendAmount.replace(",", ".")) > 0;
   const income = kind === "INCOME";
 
   return (
@@ -76,7 +81,10 @@ export function QuickAdd() {
           </div>
           <div className="qa-amount" aria-live="polite">
             <span>{income ? "¿Cuánto entró?" : "¿Cuánto gastaste?"}</span>
-            <b className={income ? "pos" : ""}>{acc ? `${acc.currency === "ARS" ? "$" : acc.currency} ` : "$ "}{shown}</b>
+            <div className="qa-amount-row">
+              <b className={income ? "pos" : ""}>{acc ? `${acc.currency === "ARS" ? "$" : acc.currency} ` : "$ "}{shown}</b>
+              {amount && <button type="button" className="ibtn qa-del" aria-label="Borrar" onClick={() => press("del")}><Icon name="back" /></button>}
+            </div>
           </div>
           <div className="qa-cats" role="group" aria-label="Categoría">
             {!data && <span className="qa-loading">Cargando categorías…</span>}
@@ -92,18 +100,18 @@ export function QuickAdd() {
             </label>
           )}
           <div className="qa-keys">
-            {KEYS.map((k) => <button key={k} type="button" aria-label={k === "del" ? "Borrar" : k} onClick={() => press(k)}>{k === "del" ? <Icon name="back" /> : k}</button>)}
+            {KEYS.map((k) => <button key={k} type="button" aria-label={k === "," ? "Coma para centavos" : k} onClick={() => press(k)}>{k}</button>)}
           </div>
           {state?.error && <p className="qa-err" role="alert">{state.error}</p>}
           <input type="hidden" name="kind" value={kind} />
           <input type="hidden" name="status" value="PAID" />
-          <input type="hidden" name="amount" value={amount} />
+          <input type="hidden" name="amount" value={sendAmount} />
           <input type="hidden" name="categoryId" value={cat} />
           <input type="hidden" name="description" value={chosen?.name ?? (income ? "Ingreso" : "Gasto")} />
           <input type="hidden" name="accountId" value={account} />
           <input type="hidden" name="effectiveDate" value={data?.today ?? ""} />
           <input type="hidden" name="idem" value={idem} />
-          <button type="submit" className="qa-save" disabled={pending || !amount || !account}>{pending ? "Guardando…" : income ? "Guardar ingreso" : "Guardar gasto"}</button>
+          <button type="submit" className="qa-save" disabled={pending || !hasAmount || !account}>{pending ? "Guardando…" : income ? "Guardar ingreso" : "Guardar gasto"}</button>
           <Link href={`/app/movimientos/nuevo${income ? "?tipo=INCOME" : ""}`} className="qa-more" onClick={() => setOpen(false)}>Más opciones (fecha, notas, en cuotas…)</Link>
         </form>
       </div>

@@ -6,7 +6,7 @@ import { forecast } from "./forecast";
 import { isEstimatedGrain, loadSaleHref } from "./grain";
 import { budgetFor, goalsOverview } from "./planning";
 import { formatMoney, ZERO } from "@/lib/money";
-import { fmtPeriod, period } from "@/lib/dates";
+import { fmtDayMonth, fmtPeriod, period } from "@/lib/dates";
 
 export type Insight = { level: "urgent" | "warn" | "info" | "good"; title: string; detail: string; href: string; kind?: "late" };
 
@@ -50,7 +50,7 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
     if (need.gt(0)) {
       const cash = accs.reduce((s, a) => s.plus(bal.get(a.id) ?? ZERO), ZERO);
       const heavy = due.filter((o) => o.source === "card" || o.source === "debt");
-      if (cash.lt(need)) out.push({ level: "urgent", title: `No te alcanza para lo que vence en 10 días: faltan ${f(need.minus(cash))}`, detail: `Vencen ${f(need)}${heavy.length ? ` (incluye ${heavy.map((o) => o.description).slice(0, 2).join(" y ")})` : ""} y en tus cuentas hay ${f(cash)}. Mirá qué podés mover o pagar en parte.`, href: "/app/proximos" });
+      if (cash.lt(need)) out.push({ level: "urgent", title: `No te alcanza para lo que vence en los próximos 10 días (hasta el ${fmtDayMonth(in10)}): faltan ${f(need.minus(cash))}`, detail: `Hasta esa fecha vencen ${f(need)}${heavy.length ? ` (incluye ${heavy.map((o) => o.description).slice(0, 2).join(" y ")})` : ""} y en tus cuentas hay ${f(cash)}. Mirá qué podés mover o pagar en parte. Inicio mira hasta tu próximo cobro, por eso el número puede ser otro.`, href: "/app/proximos" });
     }
   }
 
