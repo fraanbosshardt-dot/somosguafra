@@ -281,7 +281,7 @@ export default async function Landing() {
           <Reveal className="ws-head" ><p className="ws-eyebrow">Seguridad</p><h2 className="ws-h2">Tus datos, cuidados como corresponde.</h2></Reveal>
           <Link className="lx-link" href="/seguridad">Cómo protegemos tu información →</Link>
         </div>
-        <div className="ws-grid">{SAFE.map(([ic, t, d], i) => <Reveal key={t} className="ws-card" tilt style={{ "--i": i } as React.CSSProperties}><span className="ws-ic">{ic}</span><h3>{t}</h3><p>{d}</p></Reveal>)}</div>
+        <div className="ws-grid c4">{SAFE.map(([ic, t, d], i) => <Reveal key={t} className="ws-card" tilt style={{ "--i": i } as React.CSSProperties}><span className="ws-ic">{ic}</span><h3>{t}</h3><p>{d}</p></Reveal>)}</div>
       </section>
 
       {/* Precios */}

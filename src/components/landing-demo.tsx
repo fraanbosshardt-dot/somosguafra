@@ -63,6 +63,7 @@ export function PriceSwitch({ monthly, yearly, saving = 0 }: { monthly: React.Re
 
 // "¿Cuánto te queda?": lo que tenés, menos lo que vence antes del cobro, repartido en los días que faltan.
 export function QuedaDemo() {
+  // Arranca en los mismos números de la portada ($ 184.250). El paso de $ 50 hace que la barra no salte al tocarla.
   const [tengo, setTengo] = useState(612900);
   const [vence, setVence] = useState(428650);
   const [dias, setDias] = useState(23);
@@ -71,8 +72,8 @@ export function QuedaDemo() {
   const tone = queda < 0 ? "no" : pct < 15 ? "justo" : "si";
   return (
     <div className="lx-demo">
-      <Range label="Lo que tenés hoy en tus cuentas" value={tengo} set={setTengo} min={50000} max={5000000} step={10000} />
-      <Range label="Lo que vence antes del cobro" value={vence} set={setVence} min={0} max={4000000} step={10000} />
+      <Range label="Lo que tenés hoy en tus cuentas" value={tengo} set={setTengo} min={50000} max={2000000} step={50} />
+      <Range label="Lo que vence antes del cobro" value={vence} set={setVence} min={0} max={1500000} step={50} />
       <Range label="Días hasta el próximo cobro" value={dias} set={setDias} min={1} max={31} step={1} show={(v) => (v === 1 ? "1 día" : `${v} días`)} />
       <div className="lx-queda" aria-hidden="true"><i style={{ width: `${pct}%` }} className={tone} /></div>
       <div className={`lx-verdict ${tone}`} role="status" aria-live="polite">
