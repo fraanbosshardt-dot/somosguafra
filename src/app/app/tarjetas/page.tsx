@@ -52,7 +52,9 @@ export default async function Cards({ searchParams }: { searchParams: Promise<{ 
       {borrada && <p className="notice g" role="status">Listo, eliminamos la tarjeta con sus compras y resúmenes.</p>}
       {active.length > 0 && <div className="grid g2">{active.map(tile)}</div>}
       <div className="card">
-        <details className="more" open={cards.length === 0}>
+        {/* Vacío: un mensaje corto y el botón, en vez de arrancar con todo el formulario abierto */}
+        {cards.length === 0 && <p className="sub" style={{ marginTop: 0 }}>Todavía no cargaste tarjetas. Agregá la primera y Somos Guafra te avisa cuándo cierra y cuándo vence.</p>}
+        <details className="more">
           <summary>+ Nueva tarjeta</summary>
           <ActionForm action={createCardAction} style={{ display: "flex", flexDirection: "column", gap: 12, paddingTop: 10, maxWidth: 640 }}>
             <CardFields accounts={accounts} base={workspace.baseCurrency} />

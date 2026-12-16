@@ -167,7 +167,8 @@
   .app .view .plan-box{padding:16px}
 }
 
-.app .mobile-chat-open{display:none}
+/* El chat se abre desde la cabecera también en la compu: el botón flotante tapaba montos y botones */
+.app .mobile-chat-open{display:grid;flex-shrink:0}
 @media(max-width:900px){.app .mobile-chat-open{display:grid;min-width:40px;min-height:44px;flex-shrink:0}.app .mobile-chat-open svg{width:21px;height:21px}}
 
 /* Inicio: el disponible es la tarjeta principal, sin un segundo margen interior. */
