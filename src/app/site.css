@@ -138,7 +138,7 @@
 .ws-foot-legal{display:flex;flex-wrap:wrap;gap:10px}
 .ws-foot-legal a{padding:10px 16px;border-radius:999px;border:1px solid #3A4766;color:#fff;font-weight:500}
 .ws-foot-legal a:hover{background:#16203A}
-.ws-foot-bot{border-top:1px solid #1F2A44;padding-top:24px;display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-size:13px}
+.ws-foot-bot{border-top:1px solid #1F2A44;padding-top:24px;padding-bottom:72px;/* espacio para el botón flotante del chat */display:flex;flex-wrap:wrap;gap:8px 24px;justify-content:space-between;font-size:13px}
 
 /* Aparición suave (respeta "reducir movimiento") */
 .site .rv.pre{opacity:0;transform:translateY(24px)}
@@ -213,6 +213,10 @@
 .ws-grid.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media (max-width:980px){.ws-grid.c3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:600px){.ws-grid.c3{grid-template-columns:minmax(0,1fr)}}
+/* 4 tarjetas: 4 en fila, 2+2 o 1 por renglón; nunca 3+1 */
+.ws-grid.c4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:1100px){.ws-grid.c4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:600px){.ws-grid.c4{grid-template-columns:minmax(0,1fr)}}
 
 /* Novedades sin publicaciones: tarjeta alineada con el título */
 .news-empty{display:flex;gap:16px;align-items:center;padding:22px 24px;border:1px solid var(--line);border-radius:20px;background:var(--surface)}
