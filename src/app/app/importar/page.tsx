@@ -1,5 +1,5 @@
 import { ImportForm } from "./import-form";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import type { Metadata } from "next";
 import { canUse } from "@/lib/auth/session";
 import { requireAppContext } from "@/lib/auth/app-context";

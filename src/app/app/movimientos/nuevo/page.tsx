@@ -1,5 +1,5 @@
 import { experienceFrom } from "@/lib/experience";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import type { Metadata } from "next";
 import { randomUUID } from "node:crypto";
 import { canUse } from "@/lib/auth/session";

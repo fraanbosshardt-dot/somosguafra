@@ -5,7 +5,7 @@ import { PwaRegister } from "@/components/pwa";
 import "./globals.css";
 import { PREFERENCE_SCRIPT } from "@/lib/preference-script";
 
-const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-roboto", display: "swap" });
+const roboto = Roboto({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-roboto", display: "swap", preload: false }); // la web pública usa Inter: que no baje esta
 // Letra del nombre "somosguafra" junto al logo (redondeada, como la del logo).
 const brand = Fredoka({ subsets: ["latin"], weight: ["600"], variable: "--font-brand", display: "swap" });
 

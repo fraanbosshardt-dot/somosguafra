@@ -1,6 +1,6 @@
 "use client";
 // Botones redondos de Inicio en el celular: Gasto, Ingreso, Transferir y (si usás Agro) Cereal.
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { Icon } from "@/components/icons";
 import { openQuickAdd } from "@/components/quick-add";
 

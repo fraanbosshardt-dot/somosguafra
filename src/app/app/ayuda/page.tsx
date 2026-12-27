@@ -3,7 +3,7 @@ import { SupportGuide } from "@/components/support-guide";
 import { randomUUID } from "node:crypto";
 import { SupportThread } from "@/components/support-thread";
 import { supportFollowupAction } from "@/app/actions/support";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { HelpFaq } from "@/components/help-faq";
 import type { Metadata } from "next";
 import { requireAppContext } from "@/lib/auth/app-context";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import type { SubscriptionView } from "@/server/public-plan";
 import { SubscriptionSummary, planDate } from "./subscription-summary";
 import { checkoutAction, cancelPlanAction, discardCheckoutAction, startTrialAction } from "@/app/actions/modules";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { reviewUpcoming } from "@/lib/upcoming-review";
 import type { Metadata } from "next";
 import { canUse } from "@/lib/auth/session";
@@ -6,7 +6,7 @@ import { requireAppContext } from "@/lib/auth/app-context";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
 import { dashboard, openObligations, type OpenItem } from "@/server/ledger";
-import { availableNow } from "@/server/spendable";
+import { aheadLimit, availableNow, upcomingCommitments } from "@/server/spendable";
 import { formatMoney, ZERO } from "@/lib/money";
 import { addMonths, fmtDayMonth, fmtPeriod, period, periodEnd, todayIn } from "@/lib/dates";
 import { PageHead, Tabs } from "@/components/page";
@@ -39,13 +39,15 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
   const horizon = periodEnd(addMonths(thisMonth, all12 ? 12 : 2));
   const db = getDb();
   const openRequest = openObligations(db, workspace.id, today);
+  const ahead = upcomingCommitments(db, workspace.id, today, aheadLimit(today));
+  ahead.catch(() => {});
   const [open, projRaw, balances] = await Promise.all([
     openRequest, projectedItems(db, workspace.id, today, horizon),
     dashboard(db, workspace.id, cur, today, openRequest),
   ]);
   const all = open.filter((o) => o.dueDate <= horizon);
   const accounts = balances.accounts.filter((a) => a.type !== "CREDIT_CARD" && a.type !== "INVESTMENT");
-  const available = await availableNow(db, workspace.id, { cash: balances.cash, open, currency: cur, today });
+  const available = await availableNow(db, workspace.id, { cash: balances.cash, open, currency: cur, today, ahead });
   const proj: Row[] = projRaw.map((p) => ({
     id: `p-${p.ruleId}-${p.occurrence.toISOString().slice(0, 10)}`, direction: p.direction, description: p.description, currency: p.currency, dueDate: p.dueDate,
     economicPeriod: period(p.occurrence), amount: p.amount, remaining: p.amount, certainty: "PROBABLE", overdue: false, status: "PENDING", category: null,

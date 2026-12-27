@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link from "@/components/app-link";
 export function SettingsNavigation({ items, current }: { items: { key: string; href: string; label: string; group: string }[]; current: string }) {
   const router = useRouter();
   const groups = [...new Set(items.map(item => item.group))];

@@ -3,7 +3,7 @@
 .site .site-skip{position:fixed;top:12px;left:12px;z-index:1000;transform:translateY(-200%);padding:12px 18px;border:2px solid var(--ink);border-radius:12px;background:var(--surface);color:var(--fg);font-weight:600}
 .site .site-skip:focus{transform:translateY(0);outline:2px solid var(--ink);outline-offset:3px}
 .site{--ws-navy:#0B1813;--ws-navy2:#12261E;--ws-navy3:#1D382D;--ws-on-navy:#E8F1EC;--ws-navy-muted:#A9BDB3;
-  --ws-r:28px;font-family:var(--font-inter),Inter,var(--f-body);font-size:16px;line-height:1.55;color:var(--fg);background:var(--bg);overflow-x:clip}
+  --ws-r:28px;font-family:var(--font-inter),Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif;font-size:16px;line-height:1.55;color:var(--fg);background:var(--bg);overflow-x:clip}
 .site h1,.site h2,.site .ws-display{font-family:var(--font-tight),"Inter Tight",var(--font-inter),sans-serif;font-weight:600;letter-spacing:-.03em;text-wrap:balance}
 .ws-w{max-width:1180px;margin:0 auto;padding-left:max(24px,env(safe-area-inset-left,0px));padding-right:max(24px,env(safe-area-inset-right,0px))}
 .ws-eyebrow{font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink);margin:0}
@@ -229,3 +229,12 @@
 @media(max-width:600px){.acquisition-consent{margin:16px;padding:16px}.acquisition-actions{width:100%}.acquisition-actions button{flex:1}}
 
 .tool-journeys{padding-block:24px 40px}.tool-journeys h2{margin-bottom:24px}.tool-journeys .gd-card a{height:100%;display:flex;flex-direction:column;gap:12px}.tool-journeys .gd-card em{margin-top:auto;padding-top:8px}
+/* La web pública no baja la letra de la app */
+body:has(>.site){font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+/* Botones con texto largo: centrado y con aire cuando ocupa dos renglones */
+.ws-btn{padding-block:10px;line-height:1.25;text-align:center}
+.site .help-quick-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+@media (max-width:680px){
+  .ws-sec{padding-block:48px}
+  .ws-split{gap:24px}
+}

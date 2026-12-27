@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";

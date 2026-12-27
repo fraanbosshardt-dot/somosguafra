@@ -23,8 +23,10 @@ export async function refreshRates(db: Db): Promise<number> {
 }
 
 // Actualiza si lo último tiene más de 12 horas. Si la fuente no responde, sigue con lo que hay.
-export async function ensureFreshRates(db: Db) {
+// Con "later", si lo guardado tiene menos de 2 días la pantalla no espera: se actualiza después de responder.
+export async function ensureFreshRates(db: Db, later?: (job: () => Promise<unknown>) => void) {
   const last = await db.exchangeRate.findFirst({ where: { source: SOURCE }, orderBy: { fetchedAt: "desc" }, select: { fetchedAt: true } });
   if (last && Date.now() - last.fetchedAt.getTime() < STALE_MS) return;
+  if (last && later && Date.now() - last.fetchedAt.getTime() < 2 * 864e5) return later(() => refreshRates(db).catch(() => 0));
   try { await refreshRates(db); } catch { /* sin conexión: se usan las guardadas o las manuales */ }
 }

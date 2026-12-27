@@ -1566,3 +1566,13 @@ select[name=receiptMethod]:focus{border-color:var(--muted);box-shadow:0 0 0 1px 
 .hero-missing{margin:8px 0 0;font-size:14px;font-weight:600}.hero-missing a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .ev.proj{font-size:12px;font-weight:500;line-height:1.5}
 @media (max-width:900px){.ev.proj{font-size:0}}
+/* Barrita de carga al cambiar de pantalla */
+.nav-progress{position:fixed;inset:0 0 auto;height:3px;z-index:900;background:var(--ink);transform-origin:left;animation:nav-progress 8s cubic-bezier(.1,.7,.2,1) forwards}
+@keyframes nav-progress{from{transform:scaleX(.08)}to{transform:scaleX(.95)}}
+@media (prefers-reduced-motion:reduce){.nav-progress{animation:none;transform:scaleX(.5)}}
+/* Ayuda "?" pegada al borde derecho: el texto se abre hacia adentro */
+@media (min-width:901px){
+  .hero-side .help>span{left:auto;right:-8px}
+  .home-summary>.hero-main{align-self:center}
+}
+.communication-form{margin-top:14px}

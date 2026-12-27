@@ -1,5 +1,5 @@
 import { ProductGuide } from "./product-guide";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { SettingsNavigation } from "./settings-navigation";
 
 export function PageHead({ crumb, title, desc, actions, toolbar, guide = true }: { crumb?: string; title: string; desc?: React.ReactNode; actions?: React.ReactNode; toolbar?: React.ReactNode; guide?: boolean }) {

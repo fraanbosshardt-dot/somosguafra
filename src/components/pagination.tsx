@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 
 export function Pagination({ page, size, total, href, label = "Paginación" }: { page: number; size: number; total: number; href: (page: number) => string; label?: string }) {
   const pages = Math.max(1, Math.ceil(total / size));

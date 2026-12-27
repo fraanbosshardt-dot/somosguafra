@@ -1,7 +1,7 @@
 "use client";
 // Carga rápida del celular: una hoja que sube desde abajo con teclado numérico propio y categorías con íconos.
 // Se abre desde el + de la barra de abajo o desde los botones redondos de Inicio (evento "somosguafra:quick").
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { createMovementAction } from "@/app/actions/app";
 import type { quickAddData } from "@/server/quick-add";

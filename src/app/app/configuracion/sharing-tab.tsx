@@ -1,5 +1,5 @@
 // Pestaña "Compartir" de Configuración: quién está en el espacio, invitaciones y qué puede hacer cada uno.
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { getDb } from "@/lib/db";
 import { canUse } from "@/lib/auth/session";
 import { fmtDate } from "@/lib/dates";

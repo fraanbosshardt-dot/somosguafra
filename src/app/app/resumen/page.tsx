@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { categoryReport } from "@/server/io";

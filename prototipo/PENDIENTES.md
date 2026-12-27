@@ -20,7 +20,7 @@ Cuando algo se termina, pasa a "Completado" con la fecha.
 - [ ] R1. Seguridad (falta la parte grande): pasar la política de contenido (CSP) a "nonce" para no permitir scripts en línea (hoy Next los necesita con 'unsafe-inline'). Mejora la protección contra inyección de código.
 - [ ] R2. Seguridad: copias automáticas de la base (ver Z11) y probar una restauración una vez.
 - [ ] R8. Flujo de caja: decidir Z8 (ingresos que no se repiten).
-- [ ] R14. Velocidad: Categorías es la pantalla más pesada (200 KB contra ~50 KB) porque cada categoría trae un selector con todas las demás. Aliviarla sin cambiar cómo se ve.
+- [x] R14. (27/12/2026) Velocidad: Categorías es la pantalla más pesada (200 KB contra ~50 KB) porque cada categoría trae un selector con todas las demás. Aliviarla sin cambiar cómo se ve.
 - [ ] R15. Bienvenida: en "Ver y ajustar las funciones", decir que las Pro se prueban 14 días gratis sin tarjeta y, si eligió alguna, ofrecer empezar la prueba al terminar (opcional, sin mandar a pagar).
 - [ ] R16. Publicar en Novedades (Panel) lo nuevo: logo, Informes contra el año pasado, escenarios guardados.
 - [ ] R13. Probar en el celular con la pantalla visible: confirmaciones nuevas, sugerencias de especies, deslizar, Presupuestos y Tarjetas (en esta sesión el panel del navegador estaba oculto).
@@ -174,3 +174,4 @@ Cuando algo se termina, pasa a "Completado" con la fecha.
 - [x] 27/12/2026 — Auditoría, P1 y P2: resumen de los lunes en los avisos del celular, 3 días de gracia al renovar Pro, saldo previsto en el calendario (Pro), sugerencias de pagos que se repiten, lo separado para objetivos en Inicio. Además, error 500 al tocar un botón antes de que cargara la página.
 - [ ] De la auditoría, necesita algo tuyo: confirmar copias automáticas en Railway y probar una restauración; claves VAPID en Vercel (sin ellas no salen los avisos ni el resumen de los lunes); opiniones reales para `src/lib/testimonials.ts`.
 - [x] 27/12/2026 — Bienvenida en una sola pantalla (saldo, sueldo y día de cobro). Los gastos fijos se cargan en Inicio, debajo del número, o se toca "No tengo gastos fijos".
+- [x] 27/12/2026 — Velocidad: la app ya no pre-carga todos los enlaces (de unos 30 pedidos extra por pantalla a 4-6), Categorías pesa 60% menos, menos código y letras en la web, cotizaciones sin espera y barrita de carga al cambiar de pantalla. Celular: menos espacio vacío, categorías compactas, importes alineados y botones sin pegarse.

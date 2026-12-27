@@ -1,7 +1,7 @@
 "use client";
 import { reportError } from "@/lib/diagnostics";
 // Si algo falla dentro de la app, se muestra esto en lugar de la pantalla técnica. Tus datos no se pierden.
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useEffect } from "react";
 
 export default function AppError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {

@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { assetsOverview, netWorth } from "@/server/wealth";
 import { ensureFreshRates } from "@/server/fx";
 import { dec, formatMoney, round2 } from "@/lib/money";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { fmtDate } from "@/lib/dates";
 import { PageHead, Tabs } from "@/components/page";
 import { ActionForm, Submit } from "@/components/forms";
@@ -19,7 +20,7 @@ export default async function NetWorth({ searchParams }: { searchParams: Promise
   const { workspace, modules } = await requireAppContext();
   const db = getDb();
   const cur = workspace.baseCurrency;
-  await ensureFreshRates(db);
+  await ensureFreshRates(db, after);
   const [nw, assets] = await Promise.all([netWorth(db, workspace.id, cur), assetsOverview(db, workspace.id)]);
   const sp = await searchParams;
   const usdRate = cur !== "USD" ? nw.rates.get("USD")?.rate ?? null : null;
