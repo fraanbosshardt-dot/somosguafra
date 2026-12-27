@@ -77,12 +77,15 @@ export async function futureMovements(db: Db, ws: string, today: Date, until: Da
     .map((t) => ({ description: t.description, date: t.effectiveDate, currency: t.currency, amount: t.direction === "IN" ? dec(t.amount) : dec(t.amount).neg() }));
 }
 
+export const aheadLimit = (today: Date) => new Date(today.getTime() + 62 * 864e5);
+
 // El "te queda" de toda la app: Inicio, Próximos pagos y los avisos llaman a esta función.
-export async function availableNow(db: Db, ws: string, input: { cash: MoneyValue; open: OpenItem[]; currency: string; today: Date }) {
+export async function availableNow(db: Db, ws: string, input: { cash: MoneyValue; open: OpenItem[]; currency: string; today: Date; ahead?: Promise<Commitment[]> }) {
   const { cash, open, currency, today } = input;
   const next = nextMainIncome(open, currency, today);
   const monthEnd = periodEnd(period(today));
   const until = next && next.dueDate > monthEnd ? next.dueDate : monthEnd;
-  const upcoming = await upcomingCommitments(db, ws, today, until);
+  // "ahead" viene pedido de antes, en paralelo con el resto de la pantalla; si el cobro es más lejano, se vuelve a pedir.
+  const upcoming = input.ahead && until <= aheadLimit(today) ? (await input.ahead).filter((x) => x.dueDate <= until) : await upcomingCommitments(db, ws, today, until);
   return { ...currentSpendable(cash, open, currency, today, upcoming), upcoming };
 }

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/app-link";
 
 // Solo personaliza la guía en este dispositivo; no modifica datos ni la proyección.
 export function SetupChecklist({ workspaceId, steps }: { workspaceId: string; steps: [boolean, string, string][] }) {

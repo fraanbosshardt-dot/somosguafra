@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
 import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { investmentsOverview, latestRates } from "@/server/wealth";
@@ -35,7 +36,7 @@ export default async function Investments({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const db = getDb();
   const cur = workspace.baseCurrency;
-  await ensureFreshRates(db);
+  await ensureFreshRates(db, after);
   const [list, accounts, rates] = await Promise.all([
     investmentsOverview(db, workspace.id),
     db.account.findMany({ where: { workspaceId: workspace.id, active: true, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, orderBy: [{ position: "asc" }, { createdAt: "asc" }] }),

@@ -264,3 +264,30 @@
  .app .view .carry-table td::before{content:attr(data-label);color:var(--muted);font-weight:400;text-align:left;flex:1 1 90px;min-width:0}
  .app .view .carry-table td > b{min-width:0}
 }
+
+/* Celular: menos vueltas y menos espacio vacío */
+@media (max-width:900px){
+  .app .view{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+  /* Un importe largo que baja de renglón queda a la derecha, alineado con los demás */
+  .app .view .li>b.num,.app .view .li>.num{margin-left:auto;text-align:right}
+  /* Tarjeta con un solo "+ Nuevo…" cerrado: del alto del botón */
+  .app .view .card:has(>details.more:only-child:not([open])){padding-block:4px}
+  .app .view .simtg input{flex:none}
+  .app .view .notice+.simtg,.app .view .notice+label{margin-top:12px}
+}
+@media (max-width:640px){
+  /* Categorías: los botones al lado del nombre */
+  .app .view .catc{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:center;padding:14px}
+  .app .view .catc .chead{margin:0!important}
+  .app .view .catc .cat-acts{grid-column:2;grid-row:1;margin:0;padding:0;border:0;gap:6px;flex-wrap:nowrap}
+  .app .view .catc .cat-acts .btn{padding-inline:12px}
+  .app .view .catc .chips{grid-column:1/-1}
+  .app .view .grid:has(>.catc){gap:10px}
+  .app .view .seg-wrap{display:grid;grid-template-columns:1fr 1fr;width:100%}
+  .app .view .seg-wrap .segl{white-space:normal;line-height:1.25;padding-block:8px;text-align:center;justify-content:center}
+}
+@media (max-width:420px){.app .view form.product-filters{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media (max-width:900px){
+  .app .view .upcoming-available-detail dd{margin-left:auto;text-align:right}
+  .app .view .communication-preferences .notice,.app .view form .notice{margin-bottom:12px}
+}

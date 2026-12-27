@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useEffect,useState } from "react";
 export function SupportNotices() {
   const [count,setCount]=useState(0);

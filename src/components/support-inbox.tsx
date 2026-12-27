@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { getDb } from "@/lib/db";
 import { CaseManagementForm } from "./case-management-form";
 export async function SupportInboxSummary() {

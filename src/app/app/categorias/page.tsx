@@ -3,9 +3,8 @@ import { requireAppContext } from "@/lib/auth/app-context";
 import { getDb } from "@/lib/db";
 import { PageHead, Tabs, SettingsFrame } from "@/components/page";
 import { ActionForm, Submit } from "@/components/forms";
-import { createCategoryAction, deleteCategoryAction } from "@/app/actions/app";
-import { ConfirmSubmit } from "@/components/confirm-submit";
-import { CategoryEdit } from "./category-edit";
+import { createCategoryAction } from "@/app/actions/app";
+import { CategoryData, CategoryDelete, CategoryEditor } from "./category-delete";
 import { EditPanel } from "@/components/edit-panel";
 import { ListSearch } from "@/components/list-search";
 import { searchText } from "@/lib/search-text";
@@ -30,11 +29,11 @@ export default async function Categories({ searchParams }: { searchParams: Promi
       <Tabs current={kind} items={[{ key: "EXPENSE", label: "Gastos", href: "/app/categorias" }, { key: "INCOME", label: "Ingresos", href: "/app/categorias?tipo=INCOME" }]} />
       {sp.borrada && <p className="notice g" role="status">Categoría borrada. Sus movimientos quedaron donde elegiste.</p>}
       {parents.length > 0 && <ListSearch scope="cat-list" placeholder="Buscar una categoría o subcategoría…" label="Buscar categorías" />}
+      <CategoryData cats={cats.map((c) => ({ id: c.id, name: c.name, parentId: c.parentId, n: count(c.id) }))}>
       <div className="grid g3" id="cat-list">
         {parents.map((p) => {
           const subs = cats.filter((c) => c.parentId === p.id);
           const n = count(p.id) + subs.reduce((t, s) => t + count(s.id), 0);
-          const others = cats.filter((c) => c.id !== p.id && c.parentId !== p.id);
           return (
             <div className="card catc" key={p.id} data-q={searchText(p.name, ...subs.map((x) => x.name))}>
               <div className="chead" style={{ marginBottom: 8 }}>
@@ -43,29 +42,17 @@ export default async function Categories({ searchParams }: { searchParams: Promi
               {subs.length > 0 && <div className="chips">{subs.map((s) => <span className="tag" key={s.id}>{s.name}</span>)}</div>}
               <div className="cat-acts">
               <EditPanel title={`Editar ${p.name}`}>
-                <CategoryEdit items={[{ id: p.id, name: p.name, parentId: null, hasChildren: subs.length > 0 }, ...subs.map((x) => ({ id: x.id, name: x.name, parentId: x.parentId, hasChildren: false }))]} parents={parents.map((x) => ({ id: x.id, name: x.name }))} />
+                <CategoryEditor id={p.id} />
               </EditPanel>
               <EditPanel title={`Borrar categoría: ${p.name}`} label="Borrar…">
-                <ActionForm action={deleteCategoryAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10 }}>
-                  <input type="hidden" name="kind" value={kind} />
-                  <label className="field">Qué querés borrar<select name="id" defaultValue={p.id}>
-                    <option value={p.id}>{subs.length ? `${p.name} y sus subcategorías` : p.name}</option>
-                    {subs.map((s) => <option key={s.id} value={s.id}>Solo {s.name} ({count(s.id)})</option>)}
-                  </select></label>
-                  <label className="field">Sus movimientos pasan a<select name="moveTo" defaultValue="">
-                    <option value="">Sin categoría</option>
-                    {others.filter((o) => !o.parentId).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                    {others.filter((o) => o.parentId).map((o) => <option key={o.id} value={o.id}>{parents.find((x) => x.id === o.parentId)?.name} › {o.name}</option>)}
-                  </select></label>
-                  <p className="sub" style={{ margin: 0 }}>Nada se pierde: los movimientos, pagos y presupuestos de esta categoría quedan en la que elijas.</p>
-                  <div><ConfirmSubmit className="btn danger" question={`¿Borrar ${p.name}?`} yes="Sí, borrar">Borrar</ConfirmSubmit></div>
-                </ActionForm>
+                <CategoryDelete id={p.id} kind={kind} />
               </EditPanel>
               </div>
             </div>
           );
         })}
       </div>
+      </CategoryData>
       <div className="card">
         <details className="more"><summary>+ Nueva categoría</summary>
           <ActionForm action={createCategoryAction} style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 10, maxWidth: 520 }}>

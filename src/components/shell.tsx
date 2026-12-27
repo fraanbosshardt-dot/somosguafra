@@ -1,8 +1,9 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { SavedToast } from "./saved-toast";
+import { NavProgress } from "./nav-progress";
 import { Icon, type IconName } from "./icons";
 import type { ModuleState } from "@/lib/modules";
 import { QuickAdd, openQuickAdd } from "@/components/quick-add";
@@ -86,10 +87,11 @@ export function Shell({ children, modules, overdue, userName, plan, isAdmin, log
   const initials = userName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase()).join("") || "N";
   const tab = (href: string, label: string, icon: IconName, exact = false) => {
     const on = exact ? path === href : path === href || path.startsWith(href + "/");
-    return <Link href={href} className={on ? "on" : ""}><Icon name={icon} />{label}</Link>;
+    return <Link eager href={href} className={on ? "on" : ""}><Icon name={icon} />{label}</Link>;
   };
   return (
     <div className={`app ${sideOff ? "side-off" : ""}`}>
+      <Suspense fallback={null}><NavProgress /></Suspense>
       <header className="top">
         <button className="ibtn menu-btn desktop-menu" aria-label={sideOff ? "Mostrar menú" : "Ocultar menú"} aria-expanded={!sideOff} onClick={toggleMenu}><Icon name="menu" /></button>
         <button className="ibtn menu-btn mobile-menu" aria-label={open ? "Ocultar menú" : "Mostrar menú"} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="menu" /></button>

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { GROWTH_CONSENT } from "@/lib/growth";
+import { GROWTH_CONSENT } from "@/lib/growth-keys";
 
 export function AcquisitionConsent({ settings = false }: { settings?: boolean }) {
   const [campaign, setCampaign] = useState<string | null>(null);

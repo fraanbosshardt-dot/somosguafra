@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { fmtPeriod } from "@/lib/dates";
 
 export function MonthNavigation({ month, previous, next, label = "Mes seleccionado" }: { month: string; previous: string; next?: string; label?: string }) {

@@ -2,8 +2,8 @@ import { FixedBills } from "@/components/fixed-bills";
 import { saidNoBills } from "@/server/onboarding";
 import { symbolOf } from "@/lib/countries";
 import { SetupChecklist } from "@/components/setup-checklist";
-import { availableNow } from "@/server/spendable";
-import Link from "next/link";
+import { aheadLimit, availableNow, upcomingCommitments } from "@/server/spendable";
+import Link from "@/components/app-link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { canUse } from "@/lib/auth/session";
@@ -38,6 +38,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const cur = workspace.baseCurrency;
   // Lo principal primero (saldo y pendientes). El consejo y lo último cargado se muestran apenas estén, sin frenar el resto.
   const openRequest = openObligations(db, workspace.id, today);
+  const ahead = upcomingCommitments(db, workspace.id, today, aheadLimit(today));
+  ahead.catch(() => {}); // si otra consulta falla antes, este error ya no queda suelto
   const [d, open, incomeRules, expenseRules, expenses, grainSales, saved] = await Promise.all([
     dashboard(db, workspace.id, cur, today, openRequest), openRequest,
     db.recurringRule.count({ where: { workspaceId: workspace.id, direction: "RECEIVABLE" } }),
@@ -84,7 +86,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const sure = base.filter((o) => !isEstimatedGrain(o));
   const estimatedIn = base.filter((o) => isEstimatedGrain(o) && o.dueDate <= periodEnd(period(today))).reduce((s, o) => s.plus(o.remaining), ZERO);
   // Próximo cobro: el siguiente después de hoy (lo de hoy se confirma en "Para confirmar").
-  const { nextIn, until, owed, left, days, perDay, estimated, estimatedItems, upcoming } = await availableNow(db, workspace.id, { cash: d.cash, open, currency: cur, today });
+  const { nextIn, until, owed, left, days, perDay, estimated, estimatedItems, upcoming } = await availableNow(db, workspace.id, { cash: d.cash, open, currency: cur, today, ahead });
   // Lo que viene: todo lo que hay por cobrar, y cómo terminás el mes con lo que entra y sale.
   const monthEnd = periodEnd(period(today));
   // Hasta el próximo cobro o fin de mes, lo que sea más tarde: no mezcla los sueldos de los meses que siguen.

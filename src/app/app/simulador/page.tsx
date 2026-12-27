@@ -59,7 +59,7 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
             {loan && <p className="sub" style={{ margin: 0 }}>Para un préstamo, elegí “Con interés” y poné cuánto devolvés en total. La plata entra este mes y las cuotas salen después.</p>}
             <div className="frow"><label className="field">Anticipo (opcional)<input name="anticipo" inputMode="decimal" placeholder="Lo que pagás hoy" defaultValue={sp.anticipo ?? ""} /></label>
               <label className="field">Saldo mínimo que querés conservar<input name="colchon" inputMode="decimal" placeholder="0,00" defaultValue={sp.colchon ?? ""} /></label></div>
-            <label className="field">¿Contamos tu gasto de todos los días?<select name="habitual" defaultValue={withUsual ? "si" : "no"}><option value="si">Sí, el promedio de tus últimos meses</option><option value="no">No, solo lo programado</option></select></label>
+            <label className="field">¿Contamos tu gasto de todos los días?<select name="habitual" defaultValue={withUsual ? "si" : "no"}><option value="si">Sí, según mis últimos meses</option><option value="no">No, solo lo programado</option></select></label>
             <div><Submit pending="Calculando…">Calcular</Submit></div>
             <p className="sub">Pone cada cuota en su fecha, junto con lo que ya sabés que entra y sale, y busca tu día más ajustado.</p>
           </ActionForm>

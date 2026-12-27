@@ -1,5 +1,5 @@
 "use client";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useEffect, useState } from "react";
 type Item = { level: "info" | "good"; title: string; detail: string; href: string };
 function keyOf(i: Item) { let h = 2166136261; for (const c of `${i.level}|${i.title}|${i.detail}|${i.href}`) h = Math.imul(h^c.charCodeAt(0),16777619); return String(h>>>0); }

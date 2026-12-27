@@ -1,6 +1,6 @@
 "use client";
 import { ruleSuggestion, type Favorite, type CategoryRule } from "@/lib/experience";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { useMemo, useState } from "react";
 import { ActionForm, Submit } from "@/components/forms";
 import { createMovementAction } from "@/app/actions/app";

@@ -1,5 +1,5 @@
 import { CommunicationPreferences } from "@/components/communication-preferences";
-import Link from "next/link";
+import Link from "@/components/app-link";
 import { RecoveryCodes } from "@/components/recovery-codes";
 import type { Metadata } from "next";
 import { requireAppContext } from "@/lib/auth/app-context";

@@ -1,8 +1,6 @@
 import { z } from "zod";
 
-export const GROWTH_COOKIE = "somosguafra_attribution";
-export const GROWTH_CONSENT = "somosguafra_measurement";
-export const CAMPAIGN_PREFIX = "growth.campaign.";
+export { GROWTH_COOKIE, GROWTH_CONSENT, CAMPAIGN_PREFIX } from "./growth-keys";
 export const campaignSchema = z.object({
   code: z.string().regex(/^[a-z0-9][a-z0-9-]{2,47}$/, "Usá de 3 a 48 letras minúsculas, números o guiones."),
   name: z.string().trim().min(3).max(80),

@@ -17,7 +17,7 @@ export function AddInvestment({ classes, accounts, currencies, base, today }: { 
   const bond = cls === "BOND" || cls === "ON" || cls === "LETRA";
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14, paddingTop: 10, maxWidth: 680 }}>
-      <div className="seg" role="tablist" aria-label="Tipo de inversión">
+      <div className="seg seg-wrap" role="tablist" aria-label="Tipo de inversión">
         <button type="button" role="tab" aria-selected={mode === "especie"} className={`segl ${mode === "especie" ? "on" : ""}`} onClick={() => setMode("especie")}>Bonos, acciones, cripto, FCI</button>
         <button type="button" role="tab" aria-selected={mode === "monto"} className={`segl ${mode === "monto" ? "on" : ""}`} onClick={() => setMode("monto")}>Plazo fijo u otra</button>
       </div>
