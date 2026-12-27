@@ -4,13 +4,14 @@ import type { Db } from "./ledger";
 import { openObligations, readBalances } from "./ledger";
 import { forecast } from "./forecast";
 import { upcomingCommitments } from "./spendable";
+import { saidNoBills } from "./onboarding";
 import { usualSpending } from "./usual-spending";
 import { isEstimatedGrain, loadSaleHref } from "./grain";
 import { budgetFor, goalsOverview } from "./planning";
 import { formatMoney, round2, ZERO } from "@/lib/money";
 import { fmtDayMonth, fmtPeriod, period } from "@/lib/dates";
 
-export type Insight = { level: "urgent" | "warn" | "info" | "good"; title: string; detail: string; href: string; kind?: "late" };
+export type Insight = { level: "urgent" | "warn" | "info" | "good"; title: string; detail: string; href: string; kind?: "late" | "bills" };
 
 export async function insights(db: Db, ws: string, currency: string, today: Date, pre?: { open?: Awaited<ReturnType<typeof openObligations>> }): Promise<Insight[]> {
   const out: Insight[] = [];
@@ -32,7 +33,7 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
     readBalances(db, ws, today.getTime()),
     upcomingCommitments(db, ws, today, in10),
     // ¿Hay algún gasto cargado? Sin gastos no se puede decir que está todo en orden.
-    Promise.all([db.recurringRule.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.obligation.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.transaction.count({ where: { workspaceId: ws, type: "EXPENSE" } })]).then((n) => n.some((x) => x > 0)),
+    Promise.all([db.recurringRule.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.obligation.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.transaction.count({ where: { workspaceId: ws, type: "EXPENSE" } }), db.workspace.findUnique({ where: { id: ws }, select: { modules: true } }).then((w) => (saidNoBills(w?.modules) ? 1 : 0))]).then((n) => n.some((x) => x > 0)),
     usualSpending(db, ws, currency, today),
   ]);
   const late = open.filter((o) => o.overdue && o.direction === "PAYABLE");
@@ -81,7 +82,7 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
   const goals = allGoals.filter((g) => g.onTrack === false);
   if (goals.length) out.push({ level: "info", title: "Objetivos que no llegan a la fecha", detail: goals.map((g) => `${g.goal.name}: necesitás ${formatMoney(g.needed, g.goal.currency)} por mes`).join(" · "), href: "/app/objetivos" });
 
-  if (!out.length && !loaded) out.push({ level: "info", title: "Falta cargar tus gastos", detail: "Agregá alquiler, servicios y otros pagos fijos: sin eso, lo que te queda parece más de lo que es.", href: "/app/recurrentes?nueva=1&tipo=gasto" });
+  if (!out.length && !loaded) out.push({ level: "info", title: "Falta cargar tus gastos", detail: "Agregá alquiler, servicios y otros pagos fijos: sin eso, lo que te queda parece más de lo que es.", href: "/app/recurrentes?nueva=1&tipo=gasto", kind: "bills" });
   else if (!out.length) out.push({ level: "good", title: "Todo en orden", detail: "Según lo que cargaste, no hay atrasos ni meses en rojo en los próximos 6 meses. Revisá que estén todos tus ingresos y gastos.", href: "/app/flujo" });
   // Lo que sobra cada mes, descontando también el gasto de todos los días (salvo lo que ya cubre un presupuesto).
   const next = rows.slice(1, 4), planned = fc.events.filter((e) => e.kind === "budget" && next.some((r) => r.period === period(e.date))).reduce((s, e) => s.minus(e.amount), ZERO).dividedBy(3);

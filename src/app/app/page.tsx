@@ -1,3 +1,6 @@
+import { FixedBills } from "@/components/fixed-bills";
+import { saidNoBills } from "@/server/onboarding";
+import { symbolOf } from "@/lib/countries";
 import { SetupChecklist } from "@/components/setup-checklist";
 import { availableNow } from "@/server/spendable";
 import Link from "next/link";
@@ -25,9 +28,9 @@ import { Icon, type IconName } from "@/components/icons";
 export const metadata: Metadata = { title: "Inicio" };
 const MES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ listo?: string; solomirar?: string; compartido?: string; pago?: string }> }) {
-  const { listo, solomirar, compartido, pago } = await searchParams;
-  const { workspace, user, modules, plan } = await requireAppContext();
+export default async function Home({ searchParams }: { searchParams: Promise<{ listo?: string; solomirar?: string; compartido?: string; pago?: string; gastos?: string }> }) {
+  const { listo, solomirar, compartido, pago, gastos } = await searchParams;
+  const { workspace, user, modules, plan, membership } = await requireAppContext();
   const paymentNotice = pago === "recibido" ? <BillingReturnNotice workspaceId={workspace.id} /> : null;
   const grainOn = !!modules.cereal && (await canUse(plan, "cereal"));
   const db = getDb();
@@ -48,9 +51,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
     [true, "Cargá tu primera cuenta", "/app/cuentas"],
     // Para un productor, lo que cobra seguido es la venta de cereal.
     grainOn ? [incomeRules > 0 || grainSales > 0, "Cargá tu venta de cereal o estimá los meses", "/app/cereal"] : [incomeRules > 0, "Programá un ingreso habitual (sueldo, honorarios)", "/app/recurrentes?nueva=1&tipo=ingreso"],
-    [expenseRules > 0, "Cargá tus gastos fijos (alquiler, luz, internet)", "/app/recurrentes?nueva=1&tipo=gasto"],
+    [expenseRules > 0 || saidNoBills(workspace.modules), "Cargá tus gastos fijos (alquiler, luz, internet)", "/app/recurrentes?nueva=1&tipo=gasto"],
     [expenses > 0, "Anotá un gasto del día", "/app/movimientos/nuevo"],
   ];
+  // Sin gastos fijos, lo que queda parece más de lo que es: se avisa debajo del número y se cargan ahí mismo.
+  const askBills = expenseRules === 0 && !saidNoBills(workspace.modules) && (membership.role === "OWNER" || (membership.role === "EDITOR" && (await canUse(plan, "compartido"))));
   const dayOfMonth = today.getUTCDate();
   const daysInMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
   const monthPct = Math.round((dayOfMonth / daysInMonth) * 100);
@@ -101,7 +106,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         <div className="hero-main">
           <div className="lbl">{nextIn ? `Disponible hasta el próximo cobro (${fmtDayMonth(nextIn.dueDate)})` : "Disponible hasta fin de mes"}</div>
           <div className={`big ${left.isNegative() ? "neg" : ""}`}>{fm(left)}</div>
-          <p className="sub" style={{ maxWidth: "46ch" }}>{left.gt(0) ? `Unos ${fm(perDay)} por día durante ${days} ${days === 1 ? "día" : "días"}.` : "Lo que tenés no alcanza para lo que vence antes. Revisá Próximos pagos."}</p>
+          <p className="sub" style={{ maxWidth: "46ch" }}>{left.gt(0) ? `Unos ${fm(perDay)} por día durante ${days} ${days === 1 ? "día" : "días"}.` : left.isNegative() ? "Lo que tenés no alcanza para lo que vence antes. Revisá Próximos pagos." : "Por ahora no te queda plata libre hasta esa fecha."}</p>
+          {askBills && <p className="hero-missing"><a href="#gastos-fijos">Falta descontar tus gastos fijos</a></p>}
           <div className="mbar m-only" aria-hidden="true"><i style={{ width: `${monthPct}%` }} /></div>
           <span className="mbar-l m-only">Pasaron {dayOfMonth} de {daysInMonth} días del mes</span>
           <div className="acts" style={{ marginTop: 16 }}>
@@ -124,9 +130,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
           {d.others.map((o) => <div className="hrow" key={o.id}><span>{o.name}</span><b>{formatMoney(o.balance, o.currency)}</b></div>)}
         </div>
       </div>
+      {askBills && <FixedBills symbol={symbolOf(cur)} />}
+      {gastos && <p className="notice g" role="status">Listo, tu número ya descuenta los gastos fijos que vencen antes de tu próximo cobro.</p>}
       <QuickButtons cereal={!!modules.cereal} />
       <div className="home-next-actions acts"><Link className="btn sm" href="/app/resumen">Resumen del mes</Link><Link className="btn sm" href="/app/revision">Revisar mis datos</Link><Link className="btn sm" href="/app/movimientos/preferencias">Mis favoritos</Link></div>
-      {(incomeRules === 0 || expenseRules === 0) && <p className="notice a home-data-notice"><span>El disponible usa lo que cargaste. Revisá que estén todos tus cobros y gastos fijos.</span><Link className="lnk" href="/app/revision">Revisar mis datos</Link></p>}
+      {!askBills && (incomeRules === 0 || expenseRules === 0 && !saidNoBills(workspace.modules)) && <p className="notice a home-data-notice"><span>El disponible usa lo que cargaste. Revisá que estén todos tus cobros y gastos fijos.</span><Link className="lnk" href="/app/revision">Revisar mis datos</Link></p>}
       {solomirar && <p className="notice a" role="status">En este espacio solo podés mirar: no se guardó ningún cambio. Si necesitás cargar, pedile a quien te invitó que te dé permiso.</p>}
       {compartido && <p className="notice g" role="status">Listo, ya estás en el espacio compartido. Para volver al tuyo, abrí el menú de tu cuenta.</p>}
       {listo && <p className="notice g" role="status">{listo === "cobro" ? "Listo, registramos el cobro." : "Listo, registramos el pago."}</p>}
@@ -164,9 +172,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         </div>
       )}
       <details className="more" style={{ marginBottom: 18 }}><summary>¿Cómo se calcula lo que me queda?</summary><p className="sub">Dinero disponible en tus cuentas en {cur}, menos {fm(owed)} de pagos pendientes hasta {fmtDayMonth(until)}, inclusive. Incluye los resúmenes de tarjeta que todavía no cerraron, con lo que llevás gastado. No suma cobros sin confirmar ni mezcla monedas. Un cobro chico o incierto no cambia la fecha. No incluye nuevas compras que todavía no cargaste ni el margen de tus presupuestos. Para contemplar esas estimaciones, revisá Flujo de caja.</p><Link className="lnk" href="/app/revision">Hacer la revisión del mes</Link></details>
-      <SetupChecklist workspaceId={workspace.id} steps={steps} />
+      {!askBills && <SetupChecklist workspaceId={workspace.id} steps={steps} />}
       <InstallApp />
-      {modules.alertas && <Suspense fallback={null}><Tip ws={workspace.id} cur={cur} today={today} open={open} skipLate={dueNow.length > 0} /></Suspense>}
+      {modules.alertas && <Suspense fallback={null}><Tip ws={workspace.id} cur={cur} today={today} open={open} skipLate={dueNow.length > 0} skipBills={askBills} /></Suspense>}
       {(() => {
         // Este mes: cuánto se va en tarjetas y cuotas de préstamos (lo que más pesa y más se olvida).
         const end = periodEnd(period(today));
@@ -208,9 +216,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
 }
 
 // Consejo del día: se calcula aparte y aparece apenas está listo.
-async function Tip({ ws, cur, today, open, skipLate }: { ws: string; cur: string; today: Date; open: Awaited<ReturnType<typeof openObligations>>; skipLate: boolean }) {
+async function Tip({ ws, cur, today, open, skipLate, skipBills }: { skipBills: boolean; ws: string; cur: string; today: Date; open: Awaited<ReturnType<typeof openObligations>>; skipLate: boolean }) {
   // Si "Para confirmar" ya muestra lo atrasado, el consejo no lo repite.
-  const tips = (await insights(getDb(), ws, cur, today, { open })).filter((t) => !(skipLate && t.kind === "late"));
+  const tips = (await insights(getDb(), ws, cur, today, { open })).filter((t) => !(skipLate && t.kind === "late") && !(skipBills && t.kind === "bills"));
   const tip = tips.find((t) => t.level === "urgent" || t.level === "warn") ?? tips[0];
   if (!tip) return null;
   return (

@@ -1,6 +1,7 @@
 "use server";
 import { reportError } from "@/lib/diagnostics";
 import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import QRCode from "qrcode";
@@ -13,7 +14,9 @@ import { consumeTotp } from "@/server/totp-check";
 import { parseAmount } from "@/lib/money";
 import { RECEIPT_METHODS, parseChequeRate } from "@/lib/cheque";
 import { parseDate, todayIn } from "@/lib/dates";
-import { MODULES, modulesForUses, readModules, FREE_LIMITS } from "@/lib/modules";
+import { MODULES, readModules, FREE_LIMITS } from "@/lib/modules";
+import { FEATURE_COOKIE } from "@/lib/feature-intent";
+import { addFixedBills, completeOnboarding, setNoBills } from "@/server/onboarding";
 import { generateTotpSecret, otpauthUrl } from "@/lib/auth/totp";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import { adjustBalance, cancelObligation, createAccount, reorderAccounts, deleteMovement, deleteObligation, linkToPending, matchingPending, updateObligation, payObligation, recordMovement, recordTransfer, updateMovement, UserError } from "@/server/ledger";
@@ -55,64 +58,44 @@ const chequeRate = (v: FormDataEntryValue | null) => {
 export async function finishOnboardingAction(_: FormState, fd: FormData): Promise<FormState> {
   const { user, workspace } = await requireWorkspace({ allowNotOnboarded: true });
   try {
-    const uses = fd.getAll("uses").map(String);
-    const chosen = fd.getAll("modules").map(String);
-    const mods = chosen.length ? Object.fromEntries(MODULES.map((m) => [m.key, chosen.includes(m.key)])) : modulesForUses(uses);
-    const country = countryOf(fd.get("country"), "AR");
-    const currency = currencyOf(fd.get("currency"), countryByCode(country).currency);
-    const timezone = countryByCode(country).timezone; // la zona sale del país, no se pregunta
-    const extraCurrencies = [...new Set(fd.getAll("extraCurrencies").map(String).filter((c) => isCurrency(c) && c !== currency))];
+    const country = countryOf(fd.get("country"), "AR"), place = countryByCode(country);
     const db = getDb();
-    await db.workspace.update({ where: { id: workspace.id }, data: { modules: mods, country, baseCurrency: currency, extraCurrencies, timezone, onboardedAt: new Date() } });
-    try {
-      const { rewardReferral } = await import("@/server/referrals");
-      const r = await rewardReferral(db, user.id);
-      if (r.rewarded) await audit("referral.rewarded", { userId: user.id, workspaceId: workspace.id, meta: { referrerId: r.referrerId, referrerGets: r.referrerGets } });
-    } catch (e) { reportError("referido", e); }
-    const accName = String(fd.get("accountName") ?? "").trim();
-    if (accName) {
-      const type = z.enum(ACCOUNT_TYPES).catch("SAVINGS").parse(fd.get("accountType"));
-      const initial = String(fd.get("accountBalance") ?? "").trim();
-      const account = await createAccount(db, workspace.id, {
-        name: accName,
-        type,
-        currency: currencyOf(fd.get("accountCurrency"), currency),
-        initialBalance: initial ? money(initial, "el saldo de la cuenta") : "0",
-        initialDate: todayIn(timezone),
-      });
-      // Ingresos fijos (opcionales): cada uno queda como regla mensual desde su próximo cobro.
-      const names = fd.getAll("incomeName").map(String), amounts = fd.getAll("incomeAmount").map(String), days = fd.getAll("incomeDay").map(Number), variable = fd.getAll("incomeVariable").map(String);
-      const today = todayIn(timezone);
-      const y = today.getUTCFullYear(), m = today.getUTCMonth();
-      const firstOn = (day: number) => {
-        const at = (mm: number) => new Date(Date.UTC(y, mm, Math.min(day, new Date(Date.UTC(y, mm + 1, 0)).getUTCDate())));
-        return at(m) >= today ? at(m) : at(m + 1);
-      };
-      if (amounts.length) {
-        const sueldo = await db.category.findFirst({ where: { workspaceId: workspace.id, name: "Sueldo" } });
-        for (let i = 0; i < amounts.length; i++) {
-          const day = days[i];
-          const label = names[i]?.trim() || "Ingreso";
-          if (!(day >= 1 && day <= 31)) throw new UserError(`El día de cobro de ${label} va del 1 al 31.`);
-          await createRule(db, workspace.id, { direction: "RECEIVABLE", description: label, amount: money(amounts[i], `el monto de ${label}`), currency: account.currency, categoryId: /sueldo/i.test(label) ? sueldo?.id ?? null : null, accountId: account.id, frequency: "MONTHLY", dayOfMonth: day, startDate: firstOn(day), variableAmount: variable[i] === "1" });
-        }
-      }
-      // Gastos fijos (opcionales): sin ellos, lo que queda parece más de lo que es.
-      const billNames = fd.getAll("billName").map(String), billAmounts = fd.getAll("billAmount").map(String), billDays = fd.getAll("billDay").map(Number);
-      if (billAmounts.length > 30) throw new UserError("Cargá hasta 30 gastos fijos. Los demás los sumás después.");
-      for (let i = 0; i < billAmounts.length; i++) {
-        const label = billNames[i]?.trim().slice(0, 40) || "Gasto fijo", day = billDays[i];
-        if (!(Number.isInteger(day) && day >= 1 && day <= 31)) throw new UserError(`El día en que vence ${label} va del 1 al 31.`);
-        const cat = await db.category.findFirst({ where: { workspaceId: workspace.id, kind: "EXPENSE", archived: false, name: { equals: label, mode: "insensitive" } }, select: { id: true } });
-        await createRule(db, workspace.id, { direction: "PAYABLE", description: label, amount: money(billAmounts[i], `el monto de ${label}`), currency: account.currency, categoryId: cat?.id ?? null, accountId: account.id, frequency: "MONTHLY", dayOfMonth: day, startDate: firstOn(day) });
-      }
-      if (amounts.length || billAmounts.length) await materialize(db, workspace.id, new Date(today.getTime() + MATERIALIZE_DAYS * 864e5));
+    // Si venía de la calculadora de inversiones, esa función queda prendida para llegar a ella.
+    const wanted = (await cookies()).get(FEATURE_COOKIE)?.value;
+    const done = await completeOnboarding(db, workspace.id, {
+      skip: fd.get("skip") === "1", varies: fd.get("varies") === "on", balance: fd.get("balance"), income: fd.get("income"), payday: fd.get("payday"),
+      country, currency: currencyOf(fd.get("currency"), place.currency), timezone: place.timezone, // la zona sale del país, no se pregunta
+      alsoEnable: wanted === "inversiones" ? "inversiones" : undefined,
+    });
+    if (done) {
+      try {
+        const { rewardReferral } = await import("@/server/referrals");
+        const r = await rewardReferral(db, user.id);
+        if (r.rewarded) await audit("referral.rewarded", { userId: user.id, workspaceId: workspace.id, meta: { referrerId: r.referrerId, referrerGets: r.referrerGets } });
+      } catch (e) { reportError("referido", e); }
+      await audit("workspace.onboarded", { userId: user.id, workspaceId: workspace.id, meta: { skipped: fd.get("skip") === "1" } });
     }
-    await audit("workspace.onboarded", { userId: user.id, workspaceId: workspace.id, meta: { uses } });
   } catch (e) {
     return fail(e);
   }
   redirect(await landingPath("/app"));
+}
+
+// Inicio: sumar los gastos fijos (o decir que no hay) para que lo que queda sea real.
+export async function addBillsAction(_: FormState, fd: FormData): Promise<FormState> {
+  const { workspace } = await requireWorkspace();
+  const amounts = fd.getAll("billAmount"), days = fd.getAll("billDay");
+  try { await addFixedBills(getDb(), workspace.id, fd.getAll("billName").map((name, i) => ({ name, amount: amounts[i], day: days[i] })), todayIn(workspace.timezone)); }
+  catch (e) { return fail(e); }
+  revalidatePath("/app", "layout");
+  redirect("/app?gastos=1");
+}
+
+export async function noBillsAction() {
+  const { workspace } = await requireWorkspace();
+  await setNoBills(getDb(), workspace.id);
+  revalidatePath("/app", "layout");
+  redirect("/app");
 }
 
 // ---------- Cuentas ----------
