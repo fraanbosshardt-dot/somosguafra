@@ -20,7 +20,7 @@ function Range({ label, value, set, min, max, step, show = fmt }: { label: strin
 
 export function CuotasDemo() {
   const [cobro, setCobro] = useState(1250000);
-  const [fijos, setFijos] = useState(820000);
+  const [fijos, setFijos] = useState(800000);
   const [precio, setPrecio] = useState(900000);
   const [n, setN] = useState(6);
   const cuota = precio / n, sobra = cobro - fijos, queda = sobra - cuota;
@@ -63,10 +63,10 @@ export function PriceSwitch({ monthly, yearly, saving = 0 }: { monthly: React.Re
 
 // "¿Cuánto te queda?": lo que tenés, menos lo que vence antes del cobro, repartido en los días que faltan.
 export function QuedaDemo() {
-  // Arranca en los mismos números de la portada ($ 184.250). El paso de $ 50 hace que la barra no salte al tocarla.
-  const [tengo, setTengo] = useState(612900);
-  const [vence, setVence] = useState(428650);
-  const [dias, setDias] = useState(23);
+  // Arranca en los mismos números de la portada: 955.650 menos 771.400 son $ 184.250. El paso de $ 50 hace que la barra no salte al tocarla.
+  const [tengo, setTengo] = useState(955650);
+  const [vence, setVence] = useState(771400);
+  const [dias, setDias] = useState(22);
   const queda = tengo - vence, porDia = queda / dias;
   const pct = tengo > 0 ? Math.max(0, Math.min(100, (queda / tengo) * 100)) : 0;
   const tone = queda < 0 ? "no" : pct < 15 ? "justo" : "si";

@@ -33,11 +33,11 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           </div>
           {/* Muestra de cómo se ve el inicio (datos de ejemplo). */}
           <div className="auth-demo" aria-hidden="true">
-            <small>Te queda hasta tu próximo cobro, el 10</small>
+            <small>Te queda hasta tu próximo cobro, el 1</small>
             <b>$ 184.250</b>
             <div className="auth-demo-bar"><i /></div>
-            <div className="auth-demo-row"><span>En tus cuentas</span><span>$ 412.900</span></div>
-            <div className="auth-demo-row"><span>A pagar antes</span><span>−$ 228.650</span></div>
+            <div className="auth-demo-row"><span>En tus cuentas</span><span>$ 955.650</span></div>
+            <div className="auth-demo-row"><span>A pagar antes</span><span>−$ 771.400</span></div>
           </div>
           <p className="auth-safe"><Icon name="lock" /><span>Nunca te pedimos la clave de tu banco.</span></p>
         </aside>

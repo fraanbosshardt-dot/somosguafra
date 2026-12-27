@@ -758,3 +758,13 @@
 
 /* Aclaración de alcance de la comparación, separada de las celdas. */
 .lx-vs-note{margin:0;padding:16px 20px;border-top:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--muted)}
+
+/* Opiniones reales (se muestran solo si hay cargadas) */
+.lx-quotes{margin-bottom:clamp(48px,7vw,88px)}
+.lx-quotes figure{margin:0}
+.lx-quotes blockquote{margin:0;font-size:17px;line-height:1.5}
+.lx-quotes figcaption{display:flex;flex-direction:column;margin-top:auto;font-size:14px}
+.lx-quotes figcaption span{color:var(--muted)}
+/* La pantalla de ejemplo se lee como la app: textos a la izquierda, aunque la portada esté centrada */
+.lx-phone .lx-hi,.lx-phone .lx-list,.lx-phone .lx-hero-card,.lx-float{text-align:left}
+#historia .ws-eyebrow{font-size:13px}

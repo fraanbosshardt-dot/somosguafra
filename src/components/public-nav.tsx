@@ -7,7 +7,7 @@ import { AppCta, useHasSession } from "./app-cta";
 import { ThemeButton } from "./theme";
 import { Icon } from "./icons";
 
-const LINKS: [string, string][] = [["funciones", "Funciones"], ["como", "Cómo funciona"], ["agro", "Para el campo"], ["planes", "Precios"], ["preguntas", "Preguntas"]];
+const LINKS: [string, string][] = [["funciones", "Funciones"], ["como", "Cómo funciona"], ["planes", "Precios"], ["preguntas", "Preguntas"]];
 
 // Barra de la parte pública: acompaña al bajar y se vuelve semitransparente.
 // En la landing, los enlaces bajan suave hasta cada sección; desde otras páginas, llevan a la landing.
