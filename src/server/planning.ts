@@ -108,6 +108,17 @@ export async function goalsOverview(db: Db, ws: string, today: Date) {
   });
 }
 
+// Lo que ya se separó para objetivos sin cumplir y sigue en las cuentas (anotarlo no mueve dinero).
+export async function setAside(db: Db, ws: string, currency: string) {
+  const goals = await db.goal.findMany({ where: { workspaceId: ws, currency }, select: { targetAmount: true, contributions: { select: { amount: true, transactionId: true } } } });
+  return goals.reduce((total, g) => {
+    const saved = g.contributions.reduce((s, c) => s.plus(dec(c.amount)), ZERO);
+    if (saved.gte(dec(g.targetAmount))) return total;
+    const inAccounts = g.contributions.filter((c) => !c.transactionId).reduce((s, c) => s.plus(dec(c.amount)), ZERO);
+    return inAccounts.gt(0) ? total.plus(inAccounts) : total;
+  }, ZERO);
+}
+
 export async function addContribution(db: Db, ws: string, goalId: string, amount: MoneyValue, date: Date) {
   const g = await db.goal.findFirst({ where: { id: goalId, workspaceId: ws } });
   if (!g) throw new UserError("No encontramos ese objetivo.");

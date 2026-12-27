@@ -44,7 +44,7 @@ export default async function Flow({ searchParams }: { searchParams: Promise<{ h
   const selectedMonth = validPeriod(sp.mes) && rows.some(r => r.period === sp.mes) ? sp.mes! : rows[0].period;
   const monthEvents = events.filter(e => period(e.date) === selectedMonth);
   const page = Math.min(Math.max(1, Number.parseInt(sp.pagina ?? "1",10) || 1), Math.max(1,Math.ceil(monthEvents.length/30)));
-  const eventLabels = {pending:"Pendiente", recurring:"Recurrente proyectado", card:"Tarjeta", sim:"Simulación", budget:"Presupuesto estimado"};
+  const eventLabels = {pending:"Pendiente", recurring:"Recurrente proyectado", card:"Tarjeta", sim:"Simulación", budget:"Presupuesto estimado", usual:"Gasto habitual"};
   const step = (l: string, v: (typeof rows)[number]["end"]) => <div className="fstep"><span>{l}</span><b className={`num ${v.isNegative() ? "neg" : ""}`}>{f(v)}</b></div>;
   return (
     <>

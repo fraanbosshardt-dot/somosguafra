@@ -37,9 +37,11 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
     const financed = sp.interes === "con" ? parseAmount(sp.total ?? "") : null;
     const first = parseDate(sp.primera ?? "") ?? new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 10));
     const cushion = parseAmount(sp.colchon ?? "") ?? ZERO;
+    const down = parseAmount(sp.anticipo ?? "") ?? ZERO;
+    const withUsual = sp.habitual !== "no";
     const loan = sp.tipo === "prestamo";
     // Préstamo: "precio" es lo que te prestan (entra ahora) y el total a devolver son las cuotas.
-    const r = price && price.gt(0) ? await canAfford(getDb(), workspace.id, { currency: cur, today, price, installments: n, financedTotal: loan ? financed ?? price : financed, firstDue: first, cushion, inflow: loan ? price : null }) : null;
+    const r = price && price.gt(0) ? await canAfford(getDb(), workspace.id, { currency: cur, today, price, installments: n, financedTotal: loan ? financed ?? price : financed, firstDue: first, cushion, inflow: loan ? price : null, downPayment: loan ? null : down, includeUsual: withUsual }) : null;
     return (
       <>
         <PageHead crumb="Planificar" title="Simulador" desc="Probá una decisión antes de tomarla. Nada de esto cambia tus datos." />
@@ -53,19 +55,22 @@ export default async function Simulator({ searchParams }: { searchParams: Promis
             <div className="frow"><label className="field">Cuotas<select name="cuotas" defaultValue={String(n)}>{[1, 2, 3, 6, 9, 12, 18, 24, 36].map((x) => <option key={x} value={x}>{x === 1 ? "En un pago" : `${x} cuotas`}</option>)}</select></label>
               <label className="field">Primera cuota<input name="primera" type="date" defaultValue={isoDate(first)} /></label></div>
             <div className="frow"><label className="field">Interés<select name="interes" defaultValue={sp.interes ?? "sin"}><option value="sin">Sin interés</option><option value="con">Con interés</option></select></label>
-              <label className="field">{loan ? "Total a devolver (todas las cuotas)" : "Total financiado"}<input name="total" inputMode="decimal" placeholder={loan ? "Ej.: cuota × cantidad" : "Solo si es con interés"} defaultValue={sp.total ?? ""} /></label></div>
+              <label className="field">{loan ? "Total a devolver (todas las cuotas)" : "Total de las cuotas"}<input name="total" inputMode="decimal" placeholder={loan ? "Ej.: cuota × cantidad" : "Solo si es con interés"} defaultValue={sp.total ?? ""} /></label></div>
             {loan && <p className="sub" style={{ margin: 0 }}>Para un préstamo, elegí “Con interés” y poné cuánto devolvés en total. La plata entra este mes y las cuotas salen después.</p>}
-            <label className="field">Saldo mínimo que querés conservar<input name="colchon" inputMode="decimal" placeholder="0,00" defaultValue={sp.colchon ?? ""} /></label>
+            <div className="frow"><label className="field">Anticipo (opcional)<input name="anticipo" inputMode="decimal" placeholder="Lo que pagás hoy" defaultValue={sp.anticipo ?? ""} /></label>
+              <label className="field">Saldo mínimo que querés conservar<input name="colchon" inputMode="decimal" placeholder="0,00" defaultValue={sp.colchon ?? ""} /></label></div>
+            <label className="field">¿Contamos tu gasto de todos los días?<select name="habitual" defaultValue={withUsual ? "si" : "no"}><option value="si">Sí, el promedio de tus últimos meses</option><option value="no">No, solo lo programado</option></select></label>
             <div><Submit pending="Calculando…">Calcular</Submit></div>
-            <p className="sub">Mira tu dinero de hoy y todo lo que ya sabés que entra y sale, mes a mes, y le suma las cuotas.</p>
+            <p className="sub">Pone cada cuota en su fecha, junto con lo que ya sabés que entra y sale, y busca tu día más ajustado.</p>
           </ActionForm>
           <div id="resultado" style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0, scrollMarginTop: 72 }}>
             {!r ? <div className="empty">Cargá el precio y las cuotas para ver si te alcanza.</div> : (
               <>
                 <div className={`card verdict ${r.ok ? "yes" : "no"}`}>
                   <div className="verdict-big">{r.ok ? "Alcanza según tu proyección" : "Tu proyección queda por debajo del colchón"}</div><p className="sub">Depende de los ingresos, gastos y estimaciones que cargaste. No es una garantía ni mueve dinero.</p>
+                  {r.usual ? <p className="sub" style={{ margin: "4px 0 0" }}>Incluye {fm(r.usual.monthly)} por mes de gasto habitual, según {r.usual.months === 1 ? "tu último mes" : `tus últimos ${r.usual.months} meses`}.</p> : <p className="sub" style={{ margin: "4px 0 0" }}>{withUsual ? "Todavía no hay meses completos con gastos cargados: no incluye súper, salidas ni otros gastos de todos los días." : "No incluye súper, salidas ni otros gastos de todos los días."}</p>}
                   {loan && price && <p className="sub" style={{ margin: "4px 0 0" }}>Te prestan {fm(price)} y devolvés {fm(r.total)}: el préstamo te cuesta {fm(r.total.minus(price))}.</p>}
-                  <p style={{ margin: "6px 0 0" }}>{r.installments > 1 ? `${r.installments} cuotas de ${fm(r.cuota)}` : `Un pago de ${fm(r.total)}`}. {r.ok
+                  <p style={{ margin: "6px 0 0" }}>{r.installments > 1 ? `${r.installments} cuotas de ${fm(r.cuota)}` : `Un pago de ${fm(r.total)}`}{r.downPayment.gt(0) ? `, más ${fm(r.downPayment)} de anticipo hoy` : ""}. {r.ok
                     ? `Tu saldo más bajo sería ${fm(r.worst.min)}${r.worst.minDate ? ` (${fmtDate(r.worst.minDate)})` : ""}, sin bajar de tu colchón.`
                     : `En ${fmtPeriod(r.worst.period).toLowerCase()} tu saldo bajaría a ${fm(r.worst.min)}${r.cushion.gt(0) ? `, por debajo de tu colchón de ${fm(r.cushion)}` : ""}.`}</p>
                 </div>

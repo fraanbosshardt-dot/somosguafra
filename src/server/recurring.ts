@@ -138,6 +138,14 @@ export async function createRule(db: Db, ws: string, input: RuleInput) {
   });
 }
 
+// "Primera vez" muy vieja: se programa desde la próxima fecha, para no crear un atraso por cada mes que ya pasó.
+// Con un aumento programado se respeta el inicio, porque los aumentos se cuentan desde ahí.
+export function startFromNext<T extends Pick<RuleInput, "frequency" | "interval" | "dayOfMonth" | "startDate" | "endDate" | "increasePct">>(input: T, today: Date): T {
+  if (input.increasePct || input.startDate.getTime() >= today.getTime() - 31 * 864e5) return input;
+  const next = occurrences({ frequency: input.frequency, interval: input.interval ?? 1, dayOfMonth: input.dayOfMonth ?? null, startDate: input.startDate, endDate: input.endDate ?? null, weekendRule: "NONE" }, today, new Date(today.getTime() + 400 * 864e5))[0];
+  return next ? { ...input, startDate: next, dayOfMonth: input.dayOfMonth ?? (MONTHS[input.frequency] ? input.startDate.getUTCDate() : null) } : input;
+}
+
 // Borra los pendientes futuros de una regla que no tengan pagos (los pagados quedan como historial).
 async function dropFuture(db: Db, ruleId: string, from: Date) {
   const future = await db.obligation.findMany({ where: { recurringRuleId: ruleId, occurrenceDate: { gte: from }, status: "PENDING" }, include: { payments: true } });

@@ -24,7 +24,7 @@ export const PLAN_FEATURES: PlanFeature[] = [
   { name: "Sumar lo que sobró de un presupuesto al mes siguiente", plan: "pro", feature: "informes" },
   { name: "Cuánto te cuesta cada servicio por año (aproximado)", plan: "pro", feature: "informes" },
   { name: "Leer el resumen de la tarjeta desde el PDF", plan: "pro", feature: "pdf" },
-  { name: "Saldo día a día en el flujo de caja", plan: "pro", feature: "flujo5" },
+  { name: "Saldo día a día en el flujo de caja y el calendario", plan: "pro", feature: "flujo5" },
   { name: "Exportar a Excel y PDF", plan: "pro", feature: "informes" },
   { name: "Importar desde Excel o el archivo de tu banco (OFX)", plan: "pro", feature: "informes" },
   { name: "Espacio compartido (hasta 3 personas)", plan: "pro", feature: "compartido" },

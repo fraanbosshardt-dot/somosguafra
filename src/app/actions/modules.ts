@@ -11,7 +11,7 @@ import { parseAmount } from "@/lib/money";
 import { parseDate, todayIn } from "@/lib/dates";
 import { isCurrency } from "@/lib/countries";
 import { UserError } from "@/server/ledger";
-import { changeRuleFrom, createRule, endRule, materialize, pauseRule } from "@/server/recurring";
+import { changeRuleFrom, createRule, endRule, materialize, pauseRule, startFromNext } from "@/server/recurring";
 import { MATERIALIZE_DAYS } from "@/server/forecast";
 import { cardPurchase, createCard } from "@/server/cards";
 import { cancelDebt, createDebt, deleteDebt, payDebtOnAccount, updateDebt } from "@/server/debts";
@@ -57,7 +57,7 @@ export async function createRuleAction(_: FormState, fd: FormData): Promise<Form
   try {
     const accountId = str(fd, "accountId") || null;
     const acc = accountId ? await getDb().account.findFirst({ where: { id: accountId, workspaceId: workspace.id } }) : null;
-    await createRule(getDb(), workspace.id, {
+    await createRule(getDb(), workspace.id, startFromNext({
       direction: z.enum(["RECEIVABLE", "PAYABLE"]).parse(fd.get("direction")),
       description: str(fd, "description"),
       amount: money(fd, "amount", "el importe"),
@@ -72,9 +72,22 @@ export async function createRuleAction(_: FormState, fd: FormData): Promise<Form
       variableAmount: fd.get("variable") === "on",
       increasePct: optMoney(fd, "increasePct", "el aumento"),
       increaseEveryMonths: int(fd, "increaseEvery"),
-    });
+    }, todayIn(workspace.timezone)));
     await refreshRules(workspace.id, workspace.timezone);
   } catch (e) { return fail(e); }
+  redirect(done("/app/recurrentes"));
+}
+
+// Un gasto o ingreso que ya se repite en Movimientos: lo programa desde la próxima fecha, con lo que ya se sabe.
+export async function programSuggestionAction(fd: FormData) {
+  const { workspace } = await requireWorkspace();
+  const today = todayIn(workspace.timezone);
+  const { recurringSuggestions } = await import("@/server/recurring-suggestions");
+  const s = (await recurringSuggestions(getDb(), workspace.id, today)).find((x) => x.id === str(fd, "id"));
+  if (s) {
+    await createRule(getDb(), workspace.id, { direction: s.direction, description: s.description, amount: s.amount, currency: s.currency, categoryId: s.categoryId, accountId: s.accountId, frequency: "MONTHLY", dayOfMonth: s.day, startDate: s.next, variableAmount: s.varies });
+    await refreshRules(workspace.id, workspace.timezone);
+  }
   redirect(done("/app/recurrentes"));
 }
 

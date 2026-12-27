@@ -340,7 +340,9 @@ describe("ciclo completo de suscripción", () => {
     const until = (await sub()).currentPeriodEnd!;
     await pay("bad", id, "rejected", until);
     expect((await sub()).currentPeriodEnd).toEqual(until);
-    expect(effectivePlan(await sub(), until)).toBe("FREE");
+    // El período no cambia. Mercado Pago puede reintentar: el acceso sigue 3 días y después se corta.
+    expect(effectivePlan(await sub(), until)).toBe("PRO");
+    expect(effectivePlan(await sub(), new Date(until.getTime() + 3 * 864e5))).toBe("FREE");
   });
   it("un pago todavía pendiente impide contratar de nuevo incluso después de cancelar el contrato", async () => {
     const id = await checkout(); await authorize(id); await pay("still-pending", id, "in_process");
@@ -487,9 +489,9 @@ describe("fechas y límites exactos", () => {
   it.each([["2027-01-31", "monthly", "2027-02-28"], ["2028-01-31", "monthly", "2028-02-29"], ["2028-02-29", "yearly", "2029-02-28"], ["2026-12-31", "monthly", "2027-01-31"]])("%s + %s termina %s", (from, cycle, until) => {
     expect(paidUntil(new Date(`${from}T15:42:00Z`), cycle).toISOString()).toBe(`${until}T15:42:00.000Z`);
   });
-  it("un ACTIVE de MP vencido es Gratis; una concesión manual permanente sigue Pro", () => {
+  it("un ACTIVE de MP vencido hace 3 días es Gratis; una concesión manual permanente sigue Pro", () => {
     const now = new Date();
-    expect(effectivePlan({ plan: "PRO", status: "ACTIVE", provider: "mercadopago", trialEndsAt: null, currentPeriodEnd: now }, now)).toBe("FREE");
+    expect(effectivePlan({ plan: "PRO", status: "ACTIVE", provider: "mercadopago", trialEndsAt: null, currentPeriodEnd: new Date(now.getTime() - 3 * 864e5) }, now)).toBe("FREE");
     expect(effectivePlan({ plan: "PRO", status: "ACTIVE", provider: "manual", trialEndsAt: null }, now)).toBe("PRO");
   });
 });

@@ -34,7 +34,7 @@ export default async function Cards({ searchParams }: { searchParams: Promise<{ 
               <div className={`num ctile-amt ${st.overdue || ch?.status.overdue ? "neg" : ""}`}>{next ? fm(st.owed) : ""}{chNext ? `${next ? " + " : ""}${formatMoney(ch!.status.owed, ch!.card.currency)}` : ""}</div></>
           )}
           <dl className="ctile-kv">
-            <div><dt>Próximo resumen</dt><dd>{!c.card.statements.length && c.nextAmount.isZero() ? "—" : <>{fm(c.nextAmount)}{ch && ch.nextAmount.gt(0) ? ` + ${formatMoney(ch.nextAmount, ch.card.currency)}` : ""}</>}</dd></div>
+            <div><dt>Próximo resumen</dt><dd>{!c.card.statements.length && c.nextAmount.isZero() && c.nextCredit.isZero() ? "—" : <>{c.nextCredit.gt(0) ? `${fm(c.nextCredit)} a favor` : fm(c.nextAmount)}{ch && ch.nextAmount.gt(0) ? ` + ${formatMoney(ch.nextAmount, ch.card.currency)}` : ""}</>}</dd></div>
             {c.usagePct != null && <div><dt>Disponible</dt><dd>{fm(c.available)}</dd></div>}
           </dl>
           {c.usagePct != null && c.usagePct > 0 && (

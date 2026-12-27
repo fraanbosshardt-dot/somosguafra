@@ -6,7 +6,10 @@ import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { formatMoney } from "@/lib/money";
 import { todayIn } from "@/lib/dates";
-import { remaining } from "./ledger";
+import { dashboard, openObligations, remaining } from "./ledger";
+import { availableNow } from "./spendable";
+import { prepareWorkspace } from "./workspace-preparation";
+import { fmtDayMonth } from "@/lib/dates";
 import { validPushEndpoint } from "@/lib/push-endpoint";
 
 const b64u = (b: Buffer) => b.toString("base64url");
@@ -51,12 +54,37 @@ export async function pushToUser(db: PrismaClient, userId: string) {
   return sent;
 }
 
-// Qué mostrar en el aviso: lo que vence hoy o mañana en los espacios de la persona.
-export async function pushMessage(db: PrismaClient, userId: string) {
+export const isWeeklyDay = (today: Date) => today.getUTCDay() === 1; // los lunes
+
+// Resumen de los lunes: cuánto queda hasta el próximo cobro y qué vence en la semana. Mismo cálculo que Inicio.
+export async function weeklySummary(db: PrismaClient, ws: { id: string; timezone: string; baseCurrency: string }, now = new Date()) {
+  const today = todayIn(ws.timezone, now), cur = ws.baseCurrency;
+  if (!(await db.account.count({ where: { workspaceId: ws.id, active: true, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } } }))) return null;
+  const open = await openObligations(db, ws.id, today);
+  const { cash } = await dashboard(db, ws.id, cur, today, Promise.resolve(open));
+  const r = await availableNow(db, ws.id, { cash, open, currency: cur, today });
+  const week = new Date(today.getTime() + 6 * 864e5);
+  const due = open.filter((o) => o.direction === "PAYABLE" && o.dueDate <= week);
+  const until = r.nextIn ? `hasta el ${fmtDayMonth(r.until)}` : "hasta fin de mes";
+  const title = r.left.gt(0) ? `Te quedan ${formatMoney(r.left, cur)} ${until}` : `Te faltan ${formatMoney(r.left.neg(), cur)} ${until}`;
+  const lines = due.slice(0, 3).map((o) => `−${formatMoney(o.remaining, o.currency)} · ${o.description} (${o.overdue ? "atrasado" : fmtDayMonth(o.dueDate)})`);
+  if (due.length > 3) lines.push(`y ${due.length - 3} más`);
+  return { title, body: [r.perDay.gt(0) ? `Unos ${formatMoney(r.perDay, cur)} por día.` : "", due.length ? "Esta semana:" : "No tenés pagos esta semana.", ...lines].filter(Boolean).join("\n"), url: due.length ? "/app/proximos" : "/app" };
+}
+
+// Qué mostrar en el aviso: los lunes, el resumen de la semana; los demás días, lo que vence hoy o mañana en los espacios de la persona.
+export async function pushMessage(db: PrismaClient, userId: string, now = new Date()) {
+  const user = await db.user.findUnique({ where: { id: userId }, select: { activeWorkspaceId: true, memberships: { orderBy: { createdAt: "asc" }, select: { workspaceId: true, workspace: { select: { id: true, timezone: true, baseCurrency: true, onboardedAt: true } } } } } });
+  const current = user?.memberships.find((m) => m.workspaceId === user.activeWorkspaceId) ?? user?.memberships[0];
+  if (current?.workspace.onboardedAt && isWeeklyDay(todayIn(current.workspace.timezone, now))) {
+    await prepareWorkspace(db, current.workspaceId);
+    const weekly = await weeklySummary(db, current.workspace, now);
+    if (weekly) return weekly;
+  }
   const ms = await db.membership.findMany({ where: { userId }, include: { workspace: { select: { id: true, timezone: true } } } });
   const items: { description: string; amount: string; rec: boolean; when: "hoy" | "mañana" }[] = [];
   for (const m of ms) {
-    const today = todayIn(m.workspace.timezone);
+    const today = todayIn(m.workspace.timezone, now);
     const tomorrow = new Date(today.getTime() + 864e5);
     const due = await db.obligation.findMany({ where: { workspaceId: m.workspace.id, status: { in: ["PENDING", "PARTIAL"] }, dueDate: { gte: today, lte: tomorrow } }, include: { payments: true }, orderBy: { dueDate: "asc" }, take: 10 });
     for (const o of due) items.push({ description: o.description, amount: formatMoney(remaining(o), o.currency), rec: o.direction === "RECEIVABLE", when: o.dueDate.getTime() === today.getTime() ? "hoy" : "mañana" });

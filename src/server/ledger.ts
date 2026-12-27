@@ -15,6 +15,7 @@ import type Decimal from "decimal.js";
 import { randomUUID } from "node:crypto";
 import { cache } from "react";
 import { inTransaction, lockWorkspace, type DataClient } from "./workspace-lock";
+import { keepStatements } from "./card-statements";
 import { debtForPayment, manualDebtPaid, refreshManualDebt, structuredDebtPayment } from "./debt-payment-state";
 
 export type Db = PrismaClient;
@@ -584,9 +585,13 @@ export async function adjustBalance(db: Db, ws: string, input: { accountId: stri
 
 const SAME_LOAD_MS = 10_000; // un pendiente creado junto con el movimiento (pagado en parte, por ejemplo) se borra con él
 
+// Cuenta del movimiento, por si es una compra con tarjeta de un resumen que ya cerró.
+const accountOf = async (tx: Tx, ws: string, id: string) => (await tx.transaction.findFirst({ where: { id, workspaceId: ws }, select: { accountId: true } }))?.accountId;
+
 export async function deleteMovement(db: Db, ws: string, id: string) {
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    return keepStatements(tx, ws, [await accountOf(tx, ws, id)], async () => {
     const t = await tx.transaction.findFirst({ where: { id, workspaceId: ws }, include: { obligation: true, reversedBy: true } });
     if (!t) throw new UserError("No encontramos ese movimiento.");
     const paymentDebt = await debtForPayment(tx, ws, t);
@@ -622,7 +627,7 @@ export async function deleteMovement(db: Db, ws: string, id: string) {
     }
     await refreshManualDebt(tx, ws, paymentDebt);
     return { deleted: list.length };
-
+    });
   });
 }
 
@@ -635,6 +640,7 @@ export async function updateMovement(
 ) {
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    return keepStatements(tx, ws, [await accountOf(tx, ws, id), input.accountId], async () => {
     const t = await tx.transaction.findFirst({ where: { id, workspaceId: ws }, include: { reversedBy: true, obligation: true } });
     if (!t) throw new UserError("No encontramos ese movimiento.");
     const paymentDebt = await debtForPayment(tx, ws, t);
@@ -693,13 +699,14 @@ export async function updateMovement(
     }
     if (t.obligationId && amount) await refreshStatus(tx, t.obligationId);
     await refreshManualDebt(tx, ws, paymentDebt);
-
+    });
   });
 }
 
 export async function reverseTransaction(db: DataClient, ws: string, transactionId: string, userId?: string | null) {
   return inTransaction(db, async (tx) => {
     await lockWorkspace(tx, ws);
+    return keepStatements(tx, ws, [await accountOf(tx, ws, transactionId)], async () => {
     const t = await tx.transaction.findFirst({ where: { id: transactionId, workspaceId: ws }, include: { reversedBy: true, obligation: true } });
     if (!t) throw new UserError("No encontramos ese movimiento.");
     const paymentDebt = await debtForPayment(tx, ws, t);
@@ -735,6 +742,7 @@ export async function reverseTransaction(db: DataClient, ws: string, transaction
       if (leg.obligationId) await refreshStatus(tx, leg.obligationId);
     }
     await refreshManualDebt(tx, ws, paymentDebt);
+    });
   });
 }
 

@@ -65,7 +65,7 @@ export function PushToggle({ publicKey }: { publicKey: string }) {
   };
   return (
     <div className="card">
-      <div className="chead"><div><h3>Avisos en el celular</h3><p className="sub">Te avisamos el día antes de cada pago o cobro, aunque no abras la app. El aviso viaja sin datos: tu celular le pide el detalle a la app al recibirlo.</p></div>
+      <div className="chead"><div><h3>Avisos en el celular</h3><p className="sub">Los lunes te contamos cuánto te queda y qué vence en la semana, y el día antes de cada pago o cobro te avisamos, aunque no abras la app. El aviso viaja sin datos: tu celular le pide el detalle a la app al recibirlo.</p></div>
         {state === "off" && <button type="button" className="btn sm pri" onClick={turnOn}>Activar</button>}
         {state === "on" && <div className="acts"><button type="button" className="btn sm" onClick={test}>Probar</button><button type="button" className="btn sm ghost" onClick={turnOff}>Apagar</button></div>}
       </div>

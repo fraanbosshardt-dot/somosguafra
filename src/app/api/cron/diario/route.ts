@@ -2,7 +2,7 @@ import { cronAuthorized } from "@/lib/cron-auth";
 import { getDb } from "@/lib/db";
 import { todayIn } from "@/lib/dates";
 import { refreshRates } from "@/server/fx";
-import { pushConfig, pushToUser } from "@/server/push";
+import { isWeeklyDay, pushConfig, pushToUser } from "@/server/push";
 
 // Tarea diaria (Vercel Cron la llama una vez por día con CRON_SECRET):
 // Actualiza cotizaciones, avisos push y mantenimiento de cuentas. Sin recordatorios financieros por correo.
@@ -32,13 +32,13 @@ async function run(db: ReturnType<typeof getDb>) {
   return Response.json({ ok: true, rates: fx, emails: sent, billing, delivered, notSent: skipped, pushes, ...unverified });
 }
 
-// Personas con avisos en el celular y algo que vence mañana en alguno de sus espacios.
+// Personas con avisos en el celular: el lunes, el resumen de la semana; los demás días, solo si algo vence mañana.
 async function pushDueTomorrow(db: ReturnType<typeof getDb>) {
   if (!pushConfig().enabled) return 0;
-  const users = await db.user.findMany({ where: { pushSubs: { some: {} }, suspendedAt: null, deletedAt: null }, select: { id: true, memberships: { select: { workspace: { select: { id: true, timezone: true } } } } } });
+  const users = await db.user.findMany({ where: { pushSubs: { some: {} }, suspendedAt: null, deletedAt: null }, select: { id: true, memberships: { select: { workspace: { select: { id: true, timezone: true, onboardedAt: true } } } } } });
   let n = 0;
   for (const u of users) {
-    let due = 0;
+    let due = u.memberships.some((m) => m.workspace.onboardedAt && isWeeklyDay(todayIn(m.workspace.timezone))) ? 1 : 0;
     for (const m of u.memberships) {
       const tomorrow = new Date(todayIn(m.workspace.timezone).getTime() + 864e5);
       due += await db.obligation.count({ where: { workspaceId: m.workspace.id, status: { in: ["PENDING", "PARTIAL"] }, dueDate: tomorrow } });

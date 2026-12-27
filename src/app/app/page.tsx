@@ -1,5 +1,5 @@
 import { SetupChecklist } from "@/components/setup-checklist";
-import { currentSpendable } from "@/server/spendable";
+import { availableNow } from "@/server/spendable";
 import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
@@ -9,6 +9,7 @@ import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
 import { dashboard, openObligations } from "@/server/ledger";
 import { insights } from "@/server/insights";
+import { setAside } from "@/server/planning";
 import { formatMoney, ZERO } from "@/lib/money";
 import { fmtDayMonth, periodEnd, period, todayIn } from "@/lib/dates";
 import { PageHead } from "@/components/page";
@@ -34,12 +35,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const cur = workspace.baseCurrency;
   // Lo principal primero (saldo y pendientes). El consejo y lo último cargado se muestran apenas estén, sin frenar el resto.
   const openRequest = openObligations(db, workspace.id, today);
-  const [d, open, incomeRules, expenseRules, expenses, grainSales] = await Promise.all([
+  const [d, open, incomeRules, expenseRules, expenses, grainSales, saved] = await Promise.all([
     dashboard(db, workspace.id, cur, today, openRequest), openRequest,
     db.recurringRule.count({ where: { workspaceId: workspace.id, direction: "RECEIVABLE" } }),
     db.recurringRule.count({ where: { workspaceId: workspace.id, direction: "PAYABLE" } }),
     db.transaction.count({ where: { workspaceId: workspace.id, type: "EXPENSE" } }),
     grainOn ? db.grainSale.count({ where: { workspaceId: workspace.id } }) : 0,
+    modules.objetivos ? setAside(db, workspace.id, cur) : ZERO,
   ]);
   // Primeros pasos: se tachan solos y desaparecen cuando están todos.
   const steps: [boolean, string, string][] = [
@@ -77,12 +79,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
   const sure = base.filter((o) => !isEstimatedGrain(o));
   const estimatedIn = base.filter((o) => isEstimatedGrain(o) && o.dueDate <= periodEnd(period(today))).reduce((s, o) => s.plus(o.remaining), ZERO);
   // Próximo cobro: el siguiente después de hoy (lo de hoy se confirma en "Para confirmar").
-  const { nextIn, until, owed, left, days, perDay } = currentSpendable(d.cash, open, cur, today);
+  const { nextIn, until, owed, left, days, perDay, estimated, estimatedItems, upcoming } = await availableNow(db, workspace.id, { cash: d.cash, open, currency: cur, today });
   // Lo que viene: todo lo que hay por cobrar, y cómo terminás el mes con lo que entra y sale.
-  const toCollect = base.filter((o) => o.direction === "RECEIVABLE");
-  const toCollectTotal = toCollect.reduce((s, o) => s.plus(o.remaining), ZERO);
   const monthEnd = periodEnd(period(today));
-  const endOfMonth = d.cash.plus(sure.filter((o) => o.direction === "RECEIVABLE" && o.dueDate <= monthEnd).reduce((s, o) => s.plus(o.remaining), ZERO)).minus(base.filter((o) => o.direction === "PAYABLE" && o.dueDate <= monthEnd).reduce((s, o) => s.plus(o.remaining), ZERO));
+  // Hasta el próximo cobro o fin de mes, lo que sea más tarde: no mezcla los sueldos de los meses que siguen.
+  const collectUntil = until > monthEnd ? until : monthEnd;
+  const toCollect = base.filter((o) => o.direction === "RECEIVABLE" && o.dueDate <= collectUntil);
+  const toCollectTotal = toCollect.reduce((s, o) => s.plus(o.remaining), ZERO);
+  const endOfMonth = d.cash.plus(sure.filter((o) => o.direction === "RECEIVABLE" && o.dueDate <= monthEnd).reduce((s, o) => s.plus(o.remaining), ZERO)).minus(base.filter((o) => o.direction === "PAYABLE" && o.dueDate <= monthEnd).reduce((s, o) => s.plus(o.remaining), ZERO)).minus(upcoming.filter((o) => o.currency === cur && o.dueDate <= monthEnd).reduce((s, o) => s.plus(o.remaining), ZERO));
   const in7 = new Date(today.getTime() + 7 * 864e5);
   const week = open.filter((o) => o.overdue || o.dueDate <= in7).slice(0, 5);
   // Lo que vence hoy o ya venció: primero los cobros. Se confirma con un toque o se cambia el monto y la fecha.
@@ -109,8 +113,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
         <div className="hero-side">
           <Link className="hrow" href="/app/cuentas"><span>En tus cuentas</span><b>{fm(d.cash)}</b></Link>
           <Link className="hrow" href="/app/proximos"><span>A pagar antes de esa fecha</span><b>{fm(owed.neg())}</b></Link>
+          {estimated.gt(0) && <div className="sub hero-help">Ya descuenta {fm(estimated)} que viene en camino: {estimatedItems.slice(0, 2).map((x) => x.description).join(", ")}{estimatedItems.length > 2 ? ` y ${estimatedItems.length - 2} más` : ""}</div>}
+          {saved.gt(0) && <><Link className="hrow" href="/app/objetivos"><span>Separado para objetivos</span><b>{fm(saved)}</b></Link><div className="sub hero-help">{left.gt(saved) ? `Si no lo tocás, te quedan ${fm(left.minus(saved))}` : "Para llegar al próximo cobro vas a necesitar parte de lo que separaste"}</div></>}
           {nextIn && <Link className="hrow" href="/app/proximos"><span>{nextIn.description}</span><b className="pos">{formatMoney(nextIn.remaining, nextIn.currency, { sign: true })}</b></Link>}
-          {toCollect.length > 0 && <Link className="hrow" href="/app/proximos?ver=cobrar"><span>Por cobrar ({toCollect.length})</span><b className="pos">{formatMoney(toCollectTotal, cur, { sign: true })}</b></Link>}
+          {toCollect.some((o) => o.id !== nextIn?.id) && <Link className="hrow" href="/app/proximos?ver=cobrar"><span>Por cobrar hasta el {fmtDayMonth(collectUntil)}</span><b className="pos">{formatMoney(toCollectTotal, cur, { sign: true })}</b></Link>}
           {toCollect.length > 0 && <div className="sub hero-help">Por cobrar todavía no está en tus cuentas <Help term="porcobrar" /></div>}
           <Link className="hrow" href="/app/flujo?c=conf"><span>Fin de mes con lo cargado</span><b className={endOfMonth.isNegative() ? "neg" : ""}>{fm(endOfMonth)}</b></Link>
           {estimatedIn.gt(0) && <div className="sub hero-help">Si se cumple lo estimado del cereal, {fm(estimatedIn, { sign: true })} más</div>}
@@ -157,7 +163,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ l
           {dueNow.length > toConfirm.length && <div className="acts" style={{ justifyContent: "center", paddingTop: 10 }}><Link className="btn sm" href="/app/proximos">Ver {dueNow.length - toConfirm.length} más en Próximos pagos</Link></div>}
         </div>
       )}
-      <details className="more" style={{ marginBottom: 18 }}><summary>¿Cómo se calcula lo que me queda?</summary><p className="sub">Dinero disponible en tus cuentas en {cur}, menos {fm(owed)} de pagos pendientes hasta {fmtDayMonth(until)}, inclusive. No suma cobros sin confirmar ni mezcla monedas. No incluye nuevas compras que todavía no cargaste ni el margen de tus presupuestos. Para contemplar esas estimaciones, revisá Flujo de caja.</p><Link className="lnk" href="/app/revision">Hacer la revisión del mes</Link></details>
+      <details className="more" style={{ marginBottom: 18 }}><summary>¿Cómo se calcula lo que me queda?</summary><p className="sub">Dinero disponible en tus cuentas en {cur}, menos {fm(owed)} de pagos pendientes hasta {fmtDayMonth(until)}, inclusive. Incluye los resúmenes de tarjeta que todavía no cerraron, con lo que llevás gastado. No suma cobros sin confirmar ni mezcla monedas. Un cobro chico o incierto no cambia la fecha. No incluye nuevas compras que todavía no cargaste ni el margen de tus presupuestos. Para contemplar esas estimaciones, revisá Flujo de caja.</p><Link className="lnk" href="/app/revision">Hacer la revisión del mes</Link></details>
       <SetupChecklist workspaceId={workspace.id} steps={steps} />
       <InstallApp />
       {modules.alertas && <Suspense fallback={null}><Tip ws={workspace.id} cur={cur} today={today} open={open} skipLate={dueNow.length > 0} /></Suspense>}

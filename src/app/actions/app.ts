@@ -82,20 +82,31 @@ export async function finishOnboardingAction(_: FormState, fd: FormData): Promis
       });
       // Ingresos fijos (opcionales): cada uno queda como regla mensual desde su próximo cobro.
       const names = fd.getAll("incomeName").map(String), amounts = fd.getAll("incomeAmount").map(String), days = fd.getAll("incomeDay").map(Number), variable = fd.getAll("incomeVariable").map(String);
+      const today = todayIn(timezone);
+      const y = today.getUTCFullYear(), m = today.getUTCMonth();
+      const firstOn = (day: number) => {
+        const at = (mm: number) => new Date(Date.UTC(y, mm, Math.min(day, new Date(Date.UTC(y, mm + 1, 0)).getUTCDate())));
+        return at(m) >= today ? at(m) : at(m + 1);
+      };
       if (amounts.length) {
-        const today = todayIn(timezone);
-        const y = today.getUTCFullYear(), m = today.getUTCMonth();
         const sueldo = await db.category.findFirst({ where: { workspaceId: workspace.id, name: "Sueldo" } });
         for (let i = 0; i < amounts.length; i++) {
           const day = days[i];
           const label = names[i]?.trim() || "Ingreso";
           if (!(day >= 1 && day <= 31)) throw new UserError(`El día de cobro de ${label} va del 1 al 31.`);
-          const at = (yy: number, mm: number) => new Date(Date.UTC(yy, mm, Math.min(day, new Date(Date.UTC(yy, mm + 1, 0)).getUTCDate())));
-          const first = at(y, m) >= today ? at(y, m) : at(y, m + 1);
-          await createRule(db, workspace.id, { direction: "RECEIVABLE", description: label, amount: money(amounts[i], `el monto de ${label}`), currency: account.currency, categoryId: /sueldo/i.test(label) ? sueldo?.id ?? null : null, accountId: account.id, frequency: "MONTHLY", dayOfMonth: day, startDate: first, variableAmount: variable[i] === "1" });
+          await createRule(db, workspace.id, { direction: "RECEIVABLE", description: label, amount: money(amounts[i], `el monto de ${label}`), currency: account.currency, categoryId: /sueldo/i.test(label) ? sueldo?.id ?? null : null, accountId: account.id, frequency: "MONTHLY", dayOfMonth: day, startDate: firstOn(day), variableAmount: variable[i] === "1" });
         }
-        await materialize(db, workspace.id, new Date(today.getTime() + MATERIALIZE_DAYS * 864e5));
       }
+      // Gastos fijos (opcionales): sin ellos, lo que queda parece más de lo que es.
+      const billNames = fd.getAll("billName").map(String), billAmounts = fd.getAll("billAmount").map(String), billDays = fd.getAll("billDay").map(Number);
+      if (billAmounts.length > 30) throw new UserError("Cargá hasta 30 gastos fijos. Los demás los sumás después.");
+      for (let i = 0; i < billAmounts.length; i++) {
+        const label = billNames[i]?.trim().slice(0, 40) || "Gasto fijo", day = billDays[i];
+        if (!(Number.isInteger(day) && day >= 1 && day <= 31)) throw new UserError(`El día en que vence ${label} va del 1 al 31.`);
+        const cat = await db.category.findFirst({ where: { workspaceId: workspace.id, kind: "EXPENSE", archived: false, name: { equals: label, mode: "insensitive" } }, select: { id: true } });
+        await createRule(db, workspace.id, { direction: "PAYABLE", description: label, amount: money(billAmounts[i], `el monto de ${label}`), currency: account.currency, categoryId: cat?.id ?? null, accountId: account.id, frequency: "MONTHLY", dayOfMonth: day, startDate: firstOn(day) });
+      }
+      if (amounts.length || billAmounts.length) await materialize(db, workspace.id, new Date(today.getTime() + MATERIALIZE_DAYS * 864e5));
     }
     await audit("workspace.onboarded", { userId: user.id, workspaceId: workspace.id, meta: { uses } });
   } catch (e) {
@@ -219,6 +230,8 @@ export async function createMovementAction(_: FormState, fd: FormData): Promise<
       if (splitMode && fd.get("repeat") === "on") throw new UserError("Una compra dividida se registra una sola vez. Para un gasto recurrente, cargá sus categorías por separado.");
       const splitCategories = fd.getAll("splitCategory").map(String), splitAmounts = fd.getAll("splitAmount");
       if (splitMode && splitCategories.length !== splitAmounts.length) throw new UserError("Revisá las partes de la compra.");
+      // Con fecha futura todavía no salió ni entró: va como pendiente, así se descuenta de lo que queda.
+      if (status !== "PENDING" && date(fd.get("effectiveDate"), "la fecha de pago") > todayIn(workspace.timezone)) throw new UserError(`Esa fecha todavía no llegó. En «Más opciones», elegí «Pendiente» y poné esa fecha como vencimiento.`);
       const splits = splitMode ? splitCategories.map((categoryId, i) => ({ categoryId, amount: money(splitAmounts[i], "el importe de cada categoría") })) : undefined;
       const res = await recordMovement(db, workspace.id, {
         receiptMethod,

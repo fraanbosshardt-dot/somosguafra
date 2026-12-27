@@ -11,8 +11,11 @@ import { LogoMark } from "@/components/logo-mark";
 type Use = { key: string; title: string; description: string; modules: ModuleKey[] };
 type Mod = { key: ModuleKey; name: string; description: string; pro?: boolean };
 type Income = { name: string; amount: string; day: string; variable: boolean };
+type Bill = { name: string; amount: string; day: string };
 
-const STEPS = ["Hola", "Tu plata", "Tus ingresos", "Para qué"];
+const STEPS = ["Hola", "Tu plata", "Tus ingresos", "Gastos fijos", "Para qué"];
+const LAST = STEPS.length - 1;
+const BILLS = ["Alquiler", "Expensas", "Luz", "Gas", "Internet", "Celular"];
 const USE_ICON: Record<string, IconName> = { dia: "list", deudas: "card", ahorro: "target", futuro: "flow", invertir: "chart", agro: "grain", indep: "user" };
 const ACC_TYPES: [string, string, IconName, string][] = [["SAVINGS", "Banco", "bank", "Banco"], ["WALLET", "Billetera virtual", "card", "Mercado Pago"], ["CASH", "Efectivo", "wallet", "Efectivo"], ["OTHER", "Otra", "db", ""]];
 const BASIC: ModuleKey[] = ["alertas", "reglas", "tipos", "flujo", "calendario"];
@@ -32,7 +35,7 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
   const [step, setStep] = useState(0);
   // La barra de progreso corre desde el paso anterior hasta el actual (no salta).
   const prevStep = useRef(0);
-  const fromPct = ((prevStep.current + 1) / 4) * 100;
+  const fromPct = ((prevStep.current + 1) / STEPS.length) * 100;
   useEffect(() => { prevStep.current = step; }, [step]);
   const [err, setErr] = useState("");
   const [bad, setBad] = useState("");
@@ -48,7 +51,15 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
   const [skipAcc, setSkipAcc] = useState(false);
   const [incMode, setIncMode] = useState<"" | "fijo" | "varia" | "no">("");
   const [incomes, setIncomes] = useState<Income[]>([{ name: "Sueldo", amount: "", day: "", variable: false }]);
-  const setInc = (i: number, patch: Partial<Income>) => setIncomes((p) => p.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+  const clearError = () => { setErr(""); setBad(""); };
+  const setInc = (i: number, patch: Partial<Income>) => { clearError(); setIncomes((p) => p.map((x, j) => (j === i ? { ...x, ...patch } : x))); };
+  const [bills, setBills] = useState<Bill[]>([]);
+  const setBill = (i: number, patch: Partial<Bill>) => { clearError(); setBills((p) => p.map((x, j) => (j === i ? { ...x, ...patch } : x))); };
+  const addBill = (name: string) => {
+    setBills((p) => [...p, { name, amount: "", day: "" }]);
+    setTimeout(() => (document.getElementById(name ? `ob-bill-amount-${bills.length}` : `ob-bill-name-${bills.length}`) as HTMLInputElement | null)?.focus(), 30);
+  };
+  const okBill = (x: Bill) => { const a = parseAmount(x.amount), d = Number(x.day); return !!a && a.gt(0) && d >= 1 && d <= 31; };
   const c = countryByCode(country);
   const hasAcc = !skipAcc && !!acc.type && !!acc.name.trim();
 
@@ -89,7 +100,7 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
   const incOn = hasAcc && (incMode === "fijo" || incMode === "varia");
   const next = () => {
     if (step === 1 && !skipAcc) {
-      if (!acc.type) { setSkipAcc(true); return go(3); }
+      if (!acc.type) { setSkipAcc(true); return go(LAST); }
       if (!acc.name.trim()) return fail("Ponele un nombre a la cuenta.", "ob-acc-name");
       if (acc.balance && !parseAmount(acc.balance)) return fail("No entendemos el monto. Escribilo como 150000 o 150.000,50.", "ob-acc-bal");
     }
@@ -102,6 +113,13 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
         if (!(d >= 1 && d <= 31)) return fail(`El día de cobro de ${who} va del 1 al 31.`, `ob-inc-day-${i}`);
       }
     }
+    if (step === 3 && hasAcc) {
+      for (let i = 0; i < bills.length; i++) {
+        const a = parseAmount(bills[i].amount), d = Number(bills[i].day), who = bills[i].name.trim() || "este gasto";
+        if (!a || !a.gt(0)) return fail(`Escribí cuánto pagás de ${who}. Si no lo sabés justo, poné un aproximado.`, `ob-bill-amount-${i}`);
+        if (!(d >= 1 && d <= 31)) return fail(`El día en que vence ${who} va del 1 al 31.`, `ob-bill-day-${i}`);
+      }
+    }
     go(step + 1);
   };
   const back = () => go(step - 1);
@@ -110,14 +128,23 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
     const form = e.currentTarget.form;
     if (!acc.type || !acc.name.trim() || (acc.balance && !parseAmount(acc.balance))) setSkipAcc(true);
     if (incomes.some((x) => { const a = parseAmount(x.amount), d = Number(x.day); return !a || !a.gt(0) || !(d >= 1 && d <= 31); })) setIncMode("");
+    setBills((p) => p.filter(okBill));
     setTimeout(() => form?.requestSubmit(), 0);
   };
-  const nextLabel = step === 0 ? "Empezar" : step === 1 ? (acc.type ? "Seguir" : "Lo cargo después") : step === 2 ? (incMode === "" ? "Lo cargo después" : "Seguir") : "";
+  const nextLabel = step === 0 ? "Empezar" : step === 1 ? (acc.type ? "Seguir" : "Lo cargo después") : step === 2 ? (incMode === "" ? "Lo cargo después" : "Seguir") : step === 3 ? (bills.length ? "Seguir" : "Los cargo después") : "";
 
   // Vista previa: cómo queda el Inicio con lo cargado.
   const balance = hasAcc ? parseAmount(acc.balance) ?? parseAmount("0")! : parseAmount("0")!;
   const pays = incOn ? incomes.filter((x) => parseAmount(x.amount) && Number(x.day) >= 1 && Number(x.day) <= 31).map((x) => ({ name: x.name.trim() || "Ingreso", amount: parseAmount(x.amount)!, date: nextPayday(Number(x.day)), variable: x.variable })) : [];
-  const nextPay = [...pays].sort((a, b) => a.date.getTime() - b.date.getTime())[0];
+  // Mismo criterio que Inicio: un cobro chico no corta la cuenta, y el de hoy cuenta desde el mes que viene.
+  const now = new Date(), todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const after = pays.map((p) => (p.date > todayStart ? p : { ...p, date: new Date(p.date.getFullYear(), p.date.getMonth() + 1, p.date.getDate()) })).sort((a, b) => a.date.getTime() - b.date.getTime());
+  const biggest = after.reduce((m, p) => (p.amount.gt(m) ? p.amount : m), parseAmount("0")!);
+  const nextPay = after.find((p) => p.amount.times(2).gte(biggest));
+  const until = nextPay?.date ?? new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  const due = hasAcc ? bills.filter(okBill).map((x) => ({ name: x.name.trim() || "Gasto fijo", amount: parseAmount(x.amount)!, date: nextPayday(Number(x.day)) })).sort((a, b) => a.date.getTime() - b.date.getTime()) : [];
+  const before = due.filter((x) => x.date <= until);
+  const left = before.reduce((s, x) => s.minus(x.amount), balance);
   const sumCur = hasAcc ? accCurrency : currency;
   const featureNames = modules.filter((m) => active.has(m.key) && !HIDDEN_IN_LIST.includes(m.key)).map((m) => m.name);
 
@@ -130,13 +157,13 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
         <div className="obx-wrap">
           <section className="obx-mhero" aria-label="Así va a quedar tu Inicio">
             <span className="obx-mhero-l">{nextPay ? `Te queda hasta tu próximo cobro, el ${nextPay.date.getDate()} de ${MES[nextPay.date.getMonth()]}` : "Así va a quedar tu Inicio"}</span>
-            <b className="obx-mhero-n">{formatMoney(balance, sumCur, { cents: "auto" })}</b>
-            <span className="obx-mhero-s">{hasAcc ? `En ${acc.name}` : "Cargá dónde tenés la plata y lo ves acá"}{pays.length ? ` · ${pays.length === 1 ? "1 cobro" : `${pays.length} cobros`} por mes` : ""}</span>
+            <b className="obx-mhero-n">{formatMoney(left, sumCur, { cents: "auto" })}</b>
+            <span className="obx-mhero-s">{hasAcc ? `En ${acc.name}` : "Cargá dónde tenés la plata y lo ves acá"}{pays.length ? ` · ${pays.length === 1 ? "1 cobro" : `${pays.length} cobros`} por mes` : ""}{before.length ? ` · ya descuenta ${before.length === 1 ? "1 pago" : `${before.length} pagos`}` : ""}</span>
             <span className="obx-mhero-bar" aria-hidden="true"><i style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></span>
           </section>
-          <main key={step} className="obx-body obx-step" onKeyDown={(e) => { if (e.key === "Enter" && step < 3 && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); next(); } }}>
+          <main key={step} className="obx-body obx-step" onKeyDown={(e) => { if (e.key === "Enter" && step < LAST && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); next(); } }}>
             <nav className="obx-track" aria-label="Pasos de la bienvenida">
-              <span className="obx-track-now">Paso {step + 1} de {STEPS.length} · <b>{STEPS[step]}</b>{step >= 1 && step < 3 && <button type="button" className="lnk obx-skipall" onClick={skipAll}>Saltar e ir a la app</button>}</span>
+              <span className="obx-track-now">Paso {step + 1} de {STEPS.length} · <b>{STEPS[step]}</b>{step >= 1 && step < LAST && <button type="button" className="lnk obx-skipall" onClick={skipAll}>Saltar e ir a la app</button>}</span>
               <div className="obx-prog" aria-hidden="true" style={{ "--from": `${fromPct}%`, "--to": `${((step + 1) / STEPS.length) * 100}%` } as React.CSSProperties}><i /></div>
               <ol>
                 {STEPS.map((s, i) => (
@@ -203,7 +230,7 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
                     {extra.length > 0 && <label className="field">Moneda de la cuenta<select value={accCurrency} onChange={(e) => setAcc({ ...acc, currency: e.target.value })}>{[currency, ...extra].map((x) => <option key={x} value={x}>{currencyName(x)}</option>)}</select></label>}
                   </div>
                 )}
-                {acc.type && <button type="button" className="lnk obx-skip" onClick={() => { setSkipAcc(true); setAcc({ ...acc, type: "" }); go(3); }}>Prefiero cargarla después</button>}
+                {acc.type && <button type="button" className="lnk obx-skip" onClick={() => { setSkipAcc(true); setAcc({ ...acc, type: "" }); go(LAST); }}>Prefiero cargarla después</button>}
               </>
             )}
 
@@ -241,6 +268,32 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
             {step === 3 && (
               <>
                 <div>
+                  <h1>¿Qué pagás todos los meses?</h1>
+                  <p className="lead">Tocá los que tengas. Los descontamos de tu plata para que el número sea real. Los montos pueden ser aproximados.</p>
+                </div>
+                <div className="chips">
+                  {BILLS.filter((b) => !bills.some((x) => x.name === b)).map((b) => <button type="button" key={b} className="chip" onClick={() => addBill(b)}>+ {b}</button>)}
+                  <button type="button" className="chip" onClick={() => addBill("")}>+ Otro</button>
+                </div>
+                {bills.length > 0 && (
+                  <div className="obx-incs">
+                    {bills.map((x, i) => (
+                      <div className="obx-inc" key={i}>
+                        <label className="field">Qué es<input id={`ob-bill-name-${i}`} value={x.name} onChange={(e) => setBill(i, { name: e.target.value })} placeholder="Ej.: Colegio" maxLength={40} /></label>
+                        <label className="field">Monto<span className={`obx-money ${bad === `ob-bill-amount-${i}` ? "bad" : ""}`}><em>{symbolOf(accCurrency)}</em><input id={`ob-bill-amount-${i}`} aria-invalid={bad === `ob-bill-amount-${i}`} value={x.amount} onChange={(e) => setBill(i, { amount: e.target.value })} inputMode="decimal" placeholder="0" /></span></label>
+                        <label className="field">Vence el día<input id={`ob-bill-day-${i}`} aria-invalid={bad === `ob-bill-day-${i}`} value={x.day} onChange={(e) => setBill(i, { day: e.target.value.replace(/\D/g, "").slice(0, 2) })} inputMode="numeric" placeholder="1 a 31" /></label>
+                        <button type="button" className="btn ghost sm obx-var" aria-label={`Quitar ${x.name || "gasto"}`} onClick={() => { clearError(); setBills((p) => p.filter((_, j) => j !== i)); }}>Quitar</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {hasAcc ? <p className="hint">Las tarjetas de crédito y los préstamos los sumás después, desde el menú.</p> : <p className="hint">Para guardar tus gastos fijos necesitás una cuenta: volvé a «Tu plata» o cargalos después.</p>}
+              </>
+            )}
+
+            {step === LAST && (
+              <>
+                <div>
                   <h1>¿Qué querés ordenar?</h1>
                   <p className="lead">Elegí las que quieras. Mostramos solo lo que te sirve; lo demás no aparece en el menú.</p>
                 </div>
@@ -274,14 +327,15 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
             <div className="obx-phone">
               <div className="obx-phone-hi" aria-hidden="true"><span>{firstName ? `Hola, ${firstName}` : "Hola"}</span><i>{(firstName || "N").slice(0, 1).toUpperCase()}</i></div>
               <small>{nextPay ? `Te queda hasta tu próximo cobro, el ${nextPay.date.getDate()} de ${MES[nextPay.date.getMonth()]}` : "Disponible hoy"}</small>
-              <b className="obx-big">{formatMoney(balance, sumCur, { cents: "auto" })}</b>
+              <b className="obx-big">{formatMoney(left, sumCur, { cents: "auto" })}</b>
               <div className="obx-rows">
                 <div><span>{hasAcc ? acc.name : "Tus cuentas"}</span><span>{hasAcc ? formatMoney(balance, sumCur) : "—"}</span></div>
                 {pays.length ? pays.map((p, i) => <div key={i}><span>{p.name}{p.variable ? " (aprox.)" : ""} · {p.date.getDate()} {MES[p.date.getMonth()].slice(0, 3)}</span><span className="pos">{formatMoney(p.amount, sumCur, { sign: true })}</span></div>) : <div><span>Próximo cobro</span><span>—</span></div>}
+                {due.slice(0, 4).map((x, i) => <div key={`g${i}`}><span>{x.name} · {x.date.getDate()} {MES[x.date.getMonth()].slice(0, 3)}</span><span>{formatMoney(x.amount.neg(), sumCur)}</span></div>)}
               </div>
               {nextPay?.variable && <p className="obx-note"><Icon name="info" />El {nextPay.date.getDate()} te preguntamos cuánto cobraste y lo ajustás.</p>}
             </div>
-            {step === 3 && featureNames.length > 0 && <p className="obx-feats">Vas a tener: {featureNames.join(", ")}.</p>}
+            {step === LAST && featureNames.length > 0 && <p className="obx-feats">Vas a tener: {featureNames.join(", ")}.</p>}
             <ul className="obx-trust">
               <li><Icon name="lock" />Nunca te pedimos la clave del banco.</li>
               <li><Icon name="check" />Es gratis y no pide tarjeta.</li>
@@ -302,11 +356,15 @@ export function Onboarding({ firstName, uses, modules, guessCountry, detected }:
           <span key={i} hidden><input type="hidden" name="incomeName" value={x.name} /><input type="hidden" name="incomeAmount" value={x.amount} /><input type="hidden" name="incomeDay" value={x.day} /><input type="hidden" name="incomeVariable" value={x.variable ? "1" : "0"} /></span>
         ))}
 
+        {hasAcc && bills.filter(okBill).map((x, i) => (
+          <span key={i} hidden><input type="hidden" name="billName" value={x.name} /><input type="hidden" name="billAmount" value={x.amount} /><input type="hidden" name="billDay" value={x.day} /></span>
+        ))}
+
         <footer className="obx-bar">
           <div className="in">
             {step > 0 ? <button type="button" className="btn" onClick={back}>Atrás</button> : <span />}
-            <span className="obx-mini" aria-live="polite">{step > 0 ? <>Hoy <b>{formatMoney(balance, sumCur)}</b></> : null}</span>
-            {step < 3 ? <button type="button" className="btn pri obx-next" onClick={next}>{nextLabel}</button> : <Submit className="btn pri obx-next" pending="Armando tu Somos Guafra…">Entrar a Somos Guafra</Submit>}
+            <span className="obx-mini" aria-live="polite">{step > 0 ? <>{before.length ? "Te quedan" : "Hoy"} <b>{formatMoney(left, sumCur)}</b></> : null}</span>
+            {step < LAST ? <button type="button" className="btn pri obx-next" onClick={next}>{nextLabel}</button> : <Submit className="btn pri obx-next" pending="Armando tu Somos Guafra…">Entrar a Somos Guafra</Submit>}
           </div>
         </footer>
       </ActionForm>
