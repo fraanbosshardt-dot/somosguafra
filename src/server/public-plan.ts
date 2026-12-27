@@ -1,4 +1,4 @@
-import { effectivePlan } from "./plans";
+import { effectivePlan, inRenewalGrace } from "./plans";
 
 type Subscription = {
   plan: string; status: string; provider?: string | null; providerRef?: string | null;
@@ -29,7 +29,7 @@ export function publicPlan(sub: Subscription | null, owner: boolean, now = new D
   const paymentProcessing = !!context.paymentInFlight || pending && ["pending", "in_process", "authorized", "in_mediation", "approved"].includes(context.checkoutPaymentStatus ?? "");
   const pendingNeedsReview = pending && !paymentProcessing && agreement?.status === "pending" && !!agreement.createdAt && now.getTime() - agreement.createdAt.getTime() >= 864e5;
   const billingCycle = cycleOf(contract ? sub?.billingCycle ?? agreement?.cycle : sub?.provider === "mercadopago" ? sub.billingCycle : null);
-  const paid = plan === "PRO" && sub?.provider === "mercadopago" && !!sub.currentPeriodEnd && sub.currentPeriodEnd > now && (!freeUntil || sub.currentPeriodEnd > freeUntil);
+  const paid = plan === "PRO" && sub?.provider === "mercadopago" && !!sub.currentPeriodEnd && (inRenewalGrace(sub, now) || sub.currentPeriodEnd > now && (!freeUntil || sub.currentPeriodEnd > freeUntil));
   const access = plan !== "PRO" ? "free" : freeUntil ? "trial" : paid ? "paid" : "granted";
   const permanentGrant = access === "granted" && sub?.provider !== "mercadopago" && !sub?.trialEndsAt && !sub?.currentPeriodEnd;
   const startsAt = future(agreement?.startsAt, now) ?? freeUntil;

@@ -7,9 +7,10 @@ import { formatMoney } from "@/lib/money";
 import { fmtDate, isoDate, todayIn } from "@/lib/dates";
 import { applyWeekend, occurrences } from "@/server/recurring";
 import { Empty, PageHead, SettingsFrame } from "@/components/page";
-import { ActionForm, Submit } from "@/components/forms";
+import { ActionForm, OnceButton, Submit } from "@/components/forms";
 import { EditPanel } from "@/components/edit-panel";
-import { createRuleAction, deleteRuleAction, endRuleAction, pauseRuleAction, saveRuleAction } from "@/app/actions/modules";
+import { recurringSuggestions } from "@/server/recurring-suggestions";
+import { programSuggestionAction, createRuleAction, deleteRuleAction, endRuleAction, pauseRuleAction, saveRuleAction } from "@/app/actions/modules";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { ListSearch } from "@/components/list-search";
 import { searchText } from "@/lib/search-text";
@@ -35,6 +36,7 @@ export default async function Rules({ searchParams }: { searchParams: Promise<{ 
   const rules = all.filter((r) => !r.endDate || r.endDate > today);
   const ended = all.filter((r) => r.endDate && r.endDate <= today && !replaced.has(r.id));
   const open = sp.nueva === "1" || rules.length === 0;
+  const ideas = await recurringSuggestions(db, workspace.id, today);
   // "Próxima": la primera fecha desde hoy que todavía no se pagó, cobró ni canceló.
   const done = await db.obligation.findMany({ where: { workspaceId: workspace.id, recurringRuleId: { in: rules.map((r) => r.id) }, occurrenceDate: { gte: today }, OR: [{ status: { in: ["SETTLED", "CANCELLED"] } }, { payments: { some: {} } }] }, select: { recurringRuleId: true, occurrenceDate: true } });
   const doneKey = new Set(done.map((o) => `${o.recurringRuleId}|${o.occurrenceDate?.toISOString().slice(0, 10)}`));
@@ -107,6 +109,18 @@ export default async function Rules({ searchParams }: { searchParams: Promise<{ 
       {sp.borrada && <p className="notice g" role="status">Listo, se borró. Lo ya pagado o cobrado quedó en tus movimientos.</p>}
       {sp.guardada && <p className="notice g" role="status">Listo, se guardaron los cambios. Lo anterior quedó como estaba.</p>}
       {sp.terminada && <p className="notice g" role="status">Listo, dejó de repetirse desde hoy. La ves abajo, en Terminadas.</p>}
+      {ideas.length > 0 && (
+        <div className="card">
+          <div className="chead"><div><h3>Parece que se repiten</h3><p className="sub">Los cargaste a mano varios meses seguidos. Si los programás, se descuentan solos de lo que te queda.</p></div></div>
+          <div className="list">{ideas.map((x) => (
+            <div className="li" key={x.id} style={{ flexWrap: "wrap" }}>
+              <div className="grow" style={{ minWidth: 180 }}><div className="t">{x.description}</div><div className="s">{x.months} meses seguidos · cerca del día {x.day} · próxima: {fmtDate(x.next)}</div></div>
+              <b className={`num ${x.direction === "RECEIVABLE" ? "pos" : ""}`}>{formatMoney(x.direction === "RECEIVABLE" ? x.amount : x.amount.neg(), x.currency, { sign: true })}</b>
+              <form action={programSuggestionAction}><input type="hidden" name="id" value={x.id} /><OnceButton>Programar</OnceButton></form>
+            </div>
+          ))}</div>
+        </div>
+      )}
       <div id="rec-list" style={{ display: "contents" }}>
       {all.length > 0 && <ListSearch scope="rec-list" placeholder="Buscar un pago que se repite: alquiler, sueldo, luz…" label="Buscar en pagos que se repiten" />}
       <div className="card">

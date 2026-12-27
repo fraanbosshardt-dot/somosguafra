@@ -9,6 +9,7 @@ import type { Db } from "./ledger";
 import { accountBalances, assertMoneyPrecision, readBalances, paidSoFar, remaining, UserError } from "./ledger";
 import { allocate, dec, round2, ZERO, type MoneyValue } from "@/lib/money";
 import { period } from "@/lib/dates";
+import { CARRIED_NOTE, creditOf, keepStatements } from "./card-statements";
 import type Decimal from "decimal.js";
 
 const utc = (y: number, m: number, d: number) => {
@@ -79,7 +80,7 @@ function planLeft(cal: ReturnType<typeof calendar>, p: Plan, closing: Date): { l
   return { left: parts.slice(k).reduce((s, x) => s.plus(x), ZERO), paid: Math.min(k, p.installments), perMonth: parts[Math.min(k, parts.length - 1)] };
 }
 
-async function loadCard(db: DataClient, ws: string, cardId: string) {
+export async function loadCard(db: DataClient, ws: string, cardId: string) {
   const card = await db.creditCard.findFirst({ where: { id: cardId, workspaceId: ws }, include: { plans: true, cycles: true, subscriptions: true, statements: { orderBy: { closingDate: "desc" } } } });
   if (!card || !card.accountId) throw new UserError("No encontramos esa tarjeta.");
   return card;
@@ -273,6 +274,8 @@ export async function cardPurchase(
   if (closed?.loaded && !input.idempotencyKey) throw new UserError(`Esa compra es del resumen que cerró el ${cycle.toISOString().slice(8, 10)}/${cycle.toISOString().slice(5, 7)}, y ese resumen ya lo cargaste completo desde el banco: si la sumás se cuenta dos veces. Si es de este mes, revisá la fecha.`);
   return db.$transaction(async (tx) => {
     await lockWorkspace(tx, ws);
+    // Compra olvidada de un resumen que ya cerró: ese resumen (y los que siguen, si es en cuotas) se actualiza.
+    return keepStatements(tx, ws, [card.accountId], async () => {
     const t = await tx.transaction.create({
       data: {
         workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: total.toFixed(2), currency: card.currency,
@@ -285,16 +288,8 @@ export async function cardPurchase(
         data: { cardId: card.id, description, purchaseDate: input.date, totalAmount: total.toFixed(2), installments: n, installmentAmount: allocate(total, n)[n - 1].toFixed(2), interestFree: input.financedTotal == null, categoryId: input.categoryId ?? null, transactionId: t.id, firstStatementDate: cal.closingFor(input.date) },
       });
     }
-    // Compra olvidada de un resumen que Somos Guafra ya había cerrado solo: ese resumen se actualiza.
-    if (closed && !closed.loaded) {
-      const add = n > 1 ? allocate(total, n)[0] : total;
-      await tx.cardStatement.update({ where: { id: closed.id }, data: { totalAmount: dec(closed.totalAmount).plus(add).toFixed(2) } });
-      if (closed.obligationId) {
-        const ob = await tx.obligation.findUnique({ where: { id: closed.obligationId }, include: { payments: true } });
-        if (ob) await tx.obligation.update({ where: { id: ob.id }, data: { amount: dec(ob.amount).plus(add).toFixed(2), status: paidSoFar(ob).gte(dec(ob.amount).plus(add)) ? "SETTLED" : paidSoFar(ob).gt(0) ? "PARTIAL" : "PENDING" } });
-      }
-    }
     return t;
+    });
   });
 }
 
@@ -310,8 +305,11 @@ export async function cardRefund(db: Db, ws: string, input: { cardId: string; de
   const amount = round2(input.amount);
   if (!amount.gt(0)) throw new UserError("El importe tiene que ser mayor a cero.");
   if (!input.description.trim()) throw new UserError("Poné qué te devolvieron.");
-  return db.transaction.create({
-    data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "IN", amount: amount.toFixed(2), currency: card.currency, description: input.description.trim(), categoryId: input.categoryId ?? null, effectiveDate: input.date, economicPeriod: period(input.date), cardHolder: input.holder?.trim() || null, notes: "Devolución o reintegro", createdById: input.userId ?? null },
+  return db.$transaction(async (tx) => {
+    await lockWorkspace(tx, ws);
+    return keepStatements(tx, ws, [card.accountId], () => tx.transaction.create({
+      data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "IN", amount: amount.toFixed(2), currency: card.currency, description: input.description.trim(), categoryId: input.categoryId ?? null, effectiveDate: input.date, economicPeriod: period(input.date), cardHolder: input.holder?.trim() || null, notes: "Devolución o reintegro", createdById: input.userId ?? null },
+    }));
   });
 }
 
@@ -398,12 +396,23 @@ export async function closeStatements(db: Db, ws: string, today: Date) {
           if (interest.gt(0)) await tx.transaction.create({ data: { workspaceId: ws, accountId: card.accountId!, type: "EXPENSE", direction: "OUT", amount: interest.toFixed(2), currency: card.currency, description: `${card.name}: intereses por pagar menos que el total`, effectiveDate: c, economicPeriod: p, idempotencyKey: `cardint:${card.id}:${iso}`, notes: `Sobre ${carried.toFixed(2)} a ${dec(card.financeRate).toFixed(2)}% anual` } });
         }
         const { total: base } = await statementAmount(tx, card, c);
-        const total = round2(base.plus(carried));
-        if (!total.gt(0)) return;
+        // Saldo a favor del resumen anterior (una devolución mayor que las compras, o un pago de más).
+        const previous = card.statements.find((s) => s.closingDate < c);
+        const previousOb = previous?.obligationId ? await tx.obligation.findUnique({ where: { id: previous.obligationId }, include: { payments: true } }) : null;
+        const credit = previous ? creditOf(previous.totalAmount, previousOb) : ZERO;
+        const total = round2(base.plus(carried).plus(credit));
         const due = cal.due(c);
-        for (const o of partial) await tx.obligation.update({ where: { id: o.id }, data: { status: "CANCELLED", notes: `Lo que faltó pagar pasó al resumen ${p}` } });
+        if (!total.gt(0)) {
+          // Sin nada que pagar. Si queda o se usó saldo a favor, el resumen se guarda para que pase al siguiente una sola vez.
+          if ((total.lt(0) || credit.lt(0)) && !card.statements.some((s) => s.closingDate > c)) {
+            await tx.cardStatement.create({ data: { cardId: card.id, closingDate: c, dueDate: due, totalAmount: total.toFixed(2), minimumAmount: "0", carriedAmount: carried.plus(credit).toFixed(2) } });
+            for (const o of partial) await tx.obligation.update({ where: { id: o.id }, data: { status: "CANCELLED", notes: `${CARRIED_NOTE} ${p}` } });
+          }
+          return;
+        }
+        for (const o of partial) await tx.obligation.update({ where: { id: o.id }, data: { status: "CANCELLED", notes: `${CARRIED_NOTE} ${p}` } });
         const ob = await tx.obligation.create({ data: { workspaceId: ws, direction: "PAYABLE", description: `${card.name} — resumen ${p}`, amount: total.toFixed(2), currency: card.currency, dueDate: due, economicPeriod: p, sourceType: "card", sourceId: card.id } });
-        await tx.cardStatement.create({ data: { cardId: card.id, closingDate: c, dueDate: due, totalAmount: total.toFixed(2), minimumAmount: round2(total.times("0.1")).toFixed(2), carriedAmount: carried.toFixed(2), obligationId: ob.id } });
+        await tx.cardStatement.create({ data: { cardId: card.id, closingDate: c, dueDate: due, totalAmount: total.toFixed(2), minimumAmount: round2(total.times("0.1")).toFixed(2), carriedAmount: carried.plus(credit).toFixed(2), obligationId: ob.id } });
       });
     }
   }
@@ -419,18 +428,29 @@ export async function projectedCardPayments(db: Db, ws: string, today: Date, unt
     const txs = await cardTxs(db, card.accountId!, cal.prev(first), until);
     return { card, cal, txs };
   }));
+  const credits = await cardCredits(db, cards);
   for (const { card, cal, txs } of all) {
-    let c = cal.closingFor(today);
+    let c = cal.closingFor(today), credit = credits.get(card.id) ?? ZERO;
     if (card.statements.some((s) => s.closingDate.getTime() === c.getTime())) c = cal.next(c);
     for (let i = 0; i < 60; i++, c = cal.next(c)) {
       const due = cal.due(c);
       if (due > until) break;
       let { total } = await statementAmount(db, card, c, today, txs);
       if (card.mode === "SIMPLE" && !total.gt(0) && card.statements.length) total = dec([...card.statements].sort((a, b) => b.closingDate.getTime() - a.closingDate.getTime())[0].totalAmount);
+      total = total.plus(credit);
+      credit = total.lt(0) ? total : ZERO;
       if (total.gt(0)) out.push({ date: due, amount: total, currency: card.currency, description: `${card.name} — resumen ${period(c)} (estimado)` });
     }
   }
   return out;
+}
+
+// Saldo a favor que deja el último resumen de cada tarjeta (cero o negativo).
+async function cardCredits(db: DataClient, cards: { id: string; statements: { totalAmount: MoneyValue; obligationId: string | null }[] }[]) {
+  const last = cards.filter((c) => c.statements.length).map((c) => ({ id: c.id, s: c.statements[0] }));
+  const obIds = last.map((x) => x.s.obligationId).filter(Boolean) as string[];
+  const obs = new Map((obIds.length ? await db.obligation.findMany({ where: { id: { in: obIds } }, include: { payments: true } }) : []).map((o) => [o.id, o]));
+  return new Map(last.map(({ id, s }) => [id, creditOf(s.totalAmount, s.obligationId ? obs.get(s.obligationId) : null)]));
 }
 
 // En qué se fue un resumen: por categoría y por persona (titular y adicionales). Usa datos ya traídos.
@@ -489,9 +509,11 @@ export async function cardOverview(db: Db, ws: string, today: Date) {
     const current = card.statements.find((s) => s.closingDate.getTime() === open.getTime()) ? cal.next(open) : open;
     const next = await statementAmount(db, card, current, today, txs);
     // Modo simple: sin compras cargadas, el próximo resumen se estima como el último.
-    const simpleGuess = card.mode === "SIMPLE" && !next.total.gt(0) && card.statements[0] ? dec(card.statements[0].totalAmount) : null;
+    const simpleGuess = card.mode === "SIMPLE" && !next.total.gt(0) && card.statements[0] && dec(card.statements[0].totalAmount).gt(0) ? dec(card.statements[0].totalAmount) : null;
     const lastStatement = card.statements[0] ?? null;
     const lastOb = lastStatement?.obligationId ? lastObs.find((o) => o.id === lastStatement.obligationId) ?? null : null;
+    const credit = card.statements[0] ? creditOf(card.statements[0].totalAmount, lastOb) : ZERO;
+    const nextTotal = (simpleGuess ?? next.total).plus(credit);
     const futureInstallments = card.plans.reduce((s, p) => s.plus(planLeft(cal, p, current).left), ZERO);
     const lastClosed = lastStatement?.closingDate ?? cal.prev(current);
     const spentNow = breakdown(card, current, txs, catName, holderOf), spentLast = breakdown(card, lastClosed, txs, catName, holderOf);
@@ -504,7 +526,8 @@ export async function cardOverview(db: Db, ws: string, today: Date) {
       nextDue: cal.due(current),
       nextUsual: usual,
       nextMoved: usual.closing.getTime() !== current.getTime() || usual.due.getTime() !== cal.due(current).getTime(),
-      nextAmount: simpleGuess ?? next.total,
+      nextAmount: nextTotal.gt(0) ? nextTotal : ZERO,
+      nextCredit: nextTotal.lt(0) ? nextTotal.neg() : ZERO, // saldo a favor
       nextIsGuess: !!simpleGuess,
       nextExtras: next.extras,
       futureInstallments,

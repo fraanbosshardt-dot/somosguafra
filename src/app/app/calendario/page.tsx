@@ -8,12 +8,15 @@ import { parseDate, validPeriod, addMonths, fmtPeriod, period, periodEnd, period
 import { PageHead, Tabs } from "@/components/page";
 import { MonthNavigation } from "@/components/month-navigation";
 import { projectedItems } from "@/server/recurring";
+import { forecast } from "@/server/forecast";
+import { upcomingCommitments } from "@/server/spendable";
+import { canUse } from "@/lib/auth/session";
 import { projectedAction } from "@/app/actions/modules";
 
 export const metadata: Metadata = { title: "Calendario" };
 
 export default async function Calendar({ searchParams }: { searchParams: Promise<{ mes?: string; dia?: string }> }) {
-  const { workspace } = await requireAppContext();
+  const { workspace, plan } = await requireAppContext();
   const today = todayIn(workspace.timezone);
   const sp = await searchParams;
   const p = validPeriod(sp.mes) ? sp.mes! : period(today);
@@ -23,6 +26,16 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   const proj = to < today ? [] : await projectedItems(getDb(), workspace.id, from > today ? from : today, to);
   const projByDay = new Map<string, typeof proj>();
   for (const p of proj) { const k = p.dueDate.toISOString().slice(0, 10); const group = projByDay.get(k); if (group) group.push(p); else projByDay.set(k, [p]); }
+  // Saldo previsto al final de cada día, con la misma proyección del Flujo de caja (sin estimaciones de presupuesto).
+  const cur = workspace.baseCurrency, p0 = period(today);
+  const ahead = (Number(p.slice(0, 4)) - Number(p0.slice(0, 4))) * 12 + Number(p.slice(5)) - Number(p0.slice(5));
+  const daily = await canUse(plan, "flujo5");
+  const flow = daily && ahead >= 0 && ahead < 12 ? await forecast(getDb(), workspace.id, { currency: cur, today, months: ahead + 1, certainty: "conf" }) : null;
+  const balanceAt = (day: Date) => (flow && day >= today ? flow.events.filter((e) => e.date <= day).reduce((s, e) => s.plus(e.amount), flow.cashNow) : null);
+  const moves = new Set((flow?.events ?? []).map((e) => e.date.toISOString().slice(0, 10)));
+  // Lo que viene y todavía no es un pendiente: resúmenes de tarjeta sin cerrar y movimientos con fecha futura.
+  const coming = (to < today || ahead >= 12 ? [] : await upcomingCommitments(getDb(), workspace.id, today, to)).filter((x) => x.kind !== "recurring" && x.dueDate >= from);
+  const comingOn = (k: string) => coming.filter((x) => x.dueDate.toISOString().slice(0, 10) === k);
   // Grilla de lunes a domingo.
   const lead = (from.getUTCDay() + 6) % 7;
   const days = Array.from({ length: 42 }, (_, i) => new Date(from.getTime() + (i - lead) * 864e5));
@@ -34,9 +47,10 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
   const sel = parseDate(sp.dia) && sp.dia!.startsWith(p) ? sp.dia! : todayKey.startsWith(p) ? todayKey : null;
   const selItems = sel ? byDay.get(sel) ?? [] : [];
   const selProj = sel ? projByDay.get(sel) ?? [] : [];
+  const selComing = sel ? comingOn(sel) : [], selCount = selItems.length + selProj.length + selComing.length;
   const selDate = sel ? new Date(`${sel}T00:00:00Z`) : null;
   const totals = new Map<string, {incoming: typeof ZERO; outgoing: typeof ZERO}>();
-  for (const item of [...selItems.filter(o => o.status !== "SETTLED").map(o => ({currency:o.currency,direction:o.direction,amount:remaining(o)})),...selProj]) {
+  for (const item of [...selItems.filter(o => o.status !== "SETTLED").map(o => ({currency:o.currency,direction:o.direction,amount:remaining(o)})),...selProj,...selComing.map(x => ({currency:x.currency,direction:x.direction,amount:x.remaining}))]) {
     const value = totals.get(item.currency) ?? {incoming:ZERO,outgoing:ZERO};
     if (item.direction === "RECEIVABLE") value.incoming=value.incoming.plus(item.amount); else value.outgoing=value.outgoing.plus(item.amount);
     totals.set(item.currency,value);
@@ -52,7 +66,7 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
         <div className="cal cal-real">
           {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((d) => <div className="hd" key={d}>{d}</div>)}
           {days.slice(0, weeks * 7).map((d) => {
-            const k = d.toISOString().slice(0, 10), items = byDay.get(k) ?? [], pitems = projByDay.get(k) ?? [];
+            const k = d.toISOString().slice(0, 10), items = byDay.get(k) ?? [], pitems = projByDay.get(k) ?? [], citems = comingOn(k);
             const out = d.getUTCMonth() !== from.getUTCMonth();
             return (
               <div key={k} className={`d ${out ? "out" : ""} ${k === todayKey ? "today" : ""} ${k === sel ? "sel" : ""}`}>
@@ -69,18 +83,24 @@ export default async function Calendar({ searchParams }: { searchParams: Promise
                     <button type="submit" className={`ev proj ${p.direction === "RECEIVABLE" ? "in" : "out"}`} title={`Proyectado · ${p.description} · ${formatMoney(p.amount, p.currency)}`}>{p.description}</button>
                   </form>
                 ))}
-                {items.length + pitems.length > 3 && <small className="mut">+{items.length + pitems.length - 3} más</small>}
+                {citems.slice(0, Math.max(0, 3 - items.length - pitems.length)).map((x, i) => <span key={`c${i}`} className="ev proj out" title={`${x.description} · ${formatMoney(x.remaining, x.currency)}`}>{x.description}</span>)}
+                {!out && (k === todayKey || moves.has(k)) && (() => { const b = balanceAt(d); return b && <small className={`cal-bal num ${b.isNegative() ? "neg" : ""}`} title="Saldo previsto al final del día">{formatMoney(b.round(), cur)}</small>; })()}
+                {items.length + pitems.length + citems.length > 3 && <small className="mut">+{items.length + pitems.length + citems.length - 3} más</small>}
               </div>
             );
           })}
         </div>
       </div>
-      {!obs.length && !proj.length && <div className="empty">No hay pagos ni cobros este mes.</div>}
+      {!obs.length && !proj.length && !coming.length && <div className="empty">No hay pagos ni cobros este mes.</div>}
       {selDate && (
         <div className="card cal-day">
-          <div className="chead"><h3>{selDate.getUTCDate()} de {fmtPeriod(p).split(" ")[0].toLowerCase()}</h3><span className="sub">{selItems.length + selProj.length ? `${selItems.length + selProj.length} ${selItems.length + selProj.length === 1 ? "pago o cobro" : "pagos y cobros"}` : "Nada para este día"}</span></div>
+          <div className="chead"><h3>{selDate.getUTCDate()} de {fmtPeriod(p).split(" ")[0].toLowerCase()}</h3><span className="sub">{selCount ? `${selCount} ${selCount === 1 ? "pago o cobro" : "pagos y cobros"}` : "Nada para este día"}</span></div>
+          {(() => { const b = balanceAt(selDate); return b ? <p className="cal-day-bal">Saldo previsto al final del día: <b className={`num ${b.isNegative() ? "neg" : ""}`}>{formatMoney(b, cur)}</b></p> : !daily && selDate >= today ? <p className="sub">Con Pro ves también con cuánta plata terminás ese día. <Link className="lnk" href="/app/configuracion?tab=plan">Ver Pro</Link></p> : null; })()}
           {[...totals].map(([currency,t]) => <p className="sub" key={currency}>{currency} · Por cobrar: {formatMoney(t.incoming,currency)} · Por pagar: {formatMoney(t.outgoing,currency)}</p>)}
-          {selItems.length + selProj.length > 0 && <div className="list">
+          {selCount > 0 && <div className="list">
+            {selComing.map((x, i) => (
+              <div className="li" key={`c${i}`}><div className="grow"><div className="t">{x.description}</div><div className="s">{x.kind === "card" ? "Todavía no cerró: es lo que llevás gastado" : "Ya registrado, con esta fecha"}</div></div><b className="num neg">−{formatMoney(x.remaining, x.currency)}</b></div>
+            ))}
             {selItems.map((o) => {
               const settled = o.status === "SETTLED", rec = o.direction === "RECEIVABLE";
               return (

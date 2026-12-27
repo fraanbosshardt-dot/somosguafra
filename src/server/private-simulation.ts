@@ -3,7 +3,7 @@ import { parseAmount } from "@/lib/money";
 import { parseDate, addMonths, period, periodEnd } from "@/lib/dates";
 import { UserError } from "./ledger";
 
-const KEYS = ["tipo", "precio", "cuotas", "interes", "total", "primera", "colchon", "tab", "gastos", "extra", "invertir", "sin"];
+const KEYS = ["tipo", "precio", "cuotas", "interes", "total", "primera", "colchon", "anticipo", "habitual", "tab", "gastos", "extra", "invertir", "sin"];
 export function simulationParams(fd: FormData, today: Date) {
   const params = Object.fromEntries(KEYS.map((k) => [k, String(fd.get(k) ?? "").trim()]));
   if (Object.values(params).some((v) => v.length > 100)) throw new UserError("Revisá los datos de la simulación.");
@@ -17,7 +17,9 @@ export function simulationParams(fd: FormData, today: Date) {
     if (!price?.gt(0) || price.gte("10000000000000000")) throw new UserError("Escribí un precio o préstamo positivo dentro del rango permitido.");
     if (!Number.isInteger(n) || n < 1 || n > 48) throw new UserError("Elegí entre 1 y 48 cuotas.");
     if (!first || first < today || first > periodEnd(addMonths(period(today), 12))) throw new UserError("Elegí una primera cuota entre hoy y los próximos 12 meses.");
-    if (params.interes === "con" && (!parseAmount(params.total)?.gt(0) || parseAmount(params.total)!.lt(price) || parseAmount(params.total)!.gte("10000000000000000"))) throw new UserError("El total financiado debe ser igual o mayor al importe inicial.");
+    const down = params.anticipo ? parseAmount(params.anticipo) : null;
+    if (params.anticipo && (params.tipo === "prestamo" ? !down?.isZero() : !down || down.lt(0) || down.gte(price))) throw new UserError(params.tipo === "prestamo" ? "El anticipo es solo para una compra. Dejalo vacío para un préstamo." : "El anticipo tiene que ser menor que el precio.");
+    if (params.interes === "con" && (!parseAmount(params.total)?.gt(0) || parseAmount(params.total)!.lt(price.minus(down ?? 0)) || parseAmount(params.total)!.gte("10000000000000000"))) throw new UserError("El total de las cuotas debe ser igual o mayor a lo que financiás.");
     if (params.colchon && (!parseAmount(params.colchon) || parseAmount(params.colchon)!.lt(0) || parseAmount(params.colchon)!.gte("10000000000000000"))) throw new UserError("El colchón debe ser un importe positivo o cero.");
   }
   return params;

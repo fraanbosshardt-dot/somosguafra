@@ -29,8 +29,12 @@ it.each(["CANCELED", "PAST_DUE"])("%s coverage is preserved without offering an 
   expect(publicPlan({ ...monthly, status }, true, now)).toMatchObject({ plan: "PRO", paid: true, canUpgradeAnnual: false });
 });
 
-it.each([null, now, new Date("2026-11-14T12:00:00Z")])("missing or expired coverage cannot offer a monthly upgrade", (currentPeriodEnd) => {
+it.each([null, new Date("2026-11-12T12:00:00Z"), new Date("2026-11-01T12:00:00Z")])("missing or expired coverage (past the renewal grace) cannot offer a monthly upgrade", (currentPeriodEnd) => {
   expect(publicPlan({ ...monthly, currentPeriodEnd }, true, now)).toMatchObject({ plan: "FREE", canUpgradeAnnual: false });
+});
+
+it("a renewal being processed keeps Pro but does not offer the upgrade until it is confirmed", () => {
+  expect(publicPlan({ ...monthly, currentPeriodEnd: new Date("2026-11-14T12:00:00Z") }, true, now)).toMatchObject({ plan: "PRO", paid: true, canSubscribe: false, canUpgradeAnnual: false });
 });
 
 it("free accounts do not have a paid billing cycle", () => {

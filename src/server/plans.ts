@@ -48,6 +48,14 @@ export async function savePlanSettings(db: Db, value: PlanSettings) {
   await db.appSetting.upsert({ where: { key: "plans" }, create: { key: "plans", value }, update: { value } });
 }
 
+// Una renovación puede acreditarse unas horas o días después de la fecha prevista. Mientras la suscripción siga
+// autorizada, no se corta el acceso en ese margen. Cancelada, pausada o sin un período anterior: no hay margen.
+export const RENEWAL_GRACE_DAYS = 3;
+export function inRenewalGrace(sub: { status: string; provider?: string | null; currentPeriodEnd?: Date | null } | null | undefined, now = new Date()) {
+  if (!sub?.currentPeriodEnd || sub.provider !== "mercadopago" || sub.status !== "ACTIVE") return false;
+  return sub.currentPeriodEnd <= now && now.getTime() < sub.currentPeriodEnd.getTime() + RENEWAL_GRACE_DAYS * 864e5;
+}
+
 // Plan efectivo: Pro pago, o prueba gratis vigente. Si se canceló o el pago quedó pendiente, Pro sigue hasta el fin
 // del período ya pagado.
 export function effectivePlan(sub: { plan: string; status: string; trialEndsAt: Date | null; currentPeriodEnd?: Date | null; provider?: string | null } | null | undefined, now = new Date()): "FREE" | "PRO" {
@@ -56,6 +64,7 @@ export function effectivePlan(sub: { plan: string; status: string; trialEndsAt: 
   if (sub.plan !== "PRO") return "FREE";
   if (sub.trialEndsAt && sub.trialEndsAt > now) return "PRO";
   if (sub.status === "ACTIVE" && sub.provider !== "mercadopago" && !sub.trialEndsAt && !sub.currentPeriodEnd) return "PRO";
+  if (inRenewalGrace(sub, now)) return "PRO";
   return sub.currentPeriodEnd && sub.currentPeriodEnd > now ? "PRO" : "FREE";
 }
 

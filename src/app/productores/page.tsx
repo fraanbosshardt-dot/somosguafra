@@ -47,7 +47,7 @@ export default function Producers() {
           </div>
           <div className="lx-grain" aria-label="Ejemplo de ventas de cereal">
             <div className="lx-grain-h"><b>Ventas de cereal</b><small>Datos de ejemplo</small></div>
-            {[["10", "nov", "Soja · 700 qq", "Cobrado", "+$ 23.514.400", "ok"], ["10", "dic", "Maíz · 1.100 qq", "Por cobrar · proyectado", "+$ 20.649.200", "wait"], ["10", "ene", "Venta estimada", "Estimada", "+$ 2.400.000", "wait"]].map(([d, m, t, s, v, k]) => (
+            {[["10", "nov", "Soja · 700 qq", "Cobrado", "+$ 23.514.400", "ok"], ["10", "dic", "Maíz · 1.100 qq", "Por cobrar · proyectado", "+$ 20.649.200", "wait"], ["10", "ene", "Venta estimada", "Estimada", "+$ 22.000.000", "wait"]].map(([d, m, t, s, v, k]) => (
               <div key={t + m} className={`lx-grain-r ${k}`}><span><b>{d}</b>{m}</span><span><b>{t}</b><small>{s}</small></span><b>{v}</b></div>
             ))}
           </div>

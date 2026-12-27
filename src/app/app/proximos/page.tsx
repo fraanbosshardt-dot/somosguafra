@@ -6,7 +6,7 @@ import { requireAppContext } from "@/lib/auth/app-context";
 import { isEstimatedGrain, loadSaleHref } from "@/server/grain";
 import { getDb } from "@/lib/db";
 import { dashboard, openObligations, type OpenItem } from "@/server/ledger";
-import { currentSpendable } from "@/server/spendable";
+import { availableNow } from "@/server/spendable";
 import { formatMoney, ZERO } from "@/lib/money";
 import { addMonths, fmtDayMonth, fmtPeriod, period, periodEnd, todayIn } from "@/lib/dates";
 import { PageHead, Tabs } from "@/components/page";
@@ -45,7 +45,7 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
   ]);
   const all = open.filter((o) => o.dueDate <= horizon);
   const accounts = balances.accounts.filter((a) => a.type !== "CREDIT_CARD" && a.type !== "INVESTMENT");
-  const available = currentSpendable(balances.cash, open, cur, today);
+  const available = await availableNow(db, workspace.id, { cash: balances.cash, open, currency: cur, today });
   const proj: Row[] = projRaw.map((p) => ({
     id: `p-${p.ruleId}-${p.occurrence.toISOString().slice(0, 10)}`, direction: p.direction, description: p.description, currency: p.currency, dueDate: p.dueDate,
     economicPeriod: period(p.occurrence), amount: p.amount, remaining: p.amount, certainty: "PROBABLE", overdue: false, status: "PENDING", category: null,
@@ -91,8 +91,8 @@ export default async function Upcoming({ searchParams }: { searchParams: Promise
           <p className="sub">Mismo cálculo que Inicio. Se actualiza al guardar los cambios.</p>
         </div>
         <div className="upcoming-available-detail">
-          <dl><div><dt>En tus cuentas · {cur}</dt><dd className="num">{formatMoney(available.cash, cur)}</dd></div><div><dt>Pagos hasta el {fmtDayMonth(available.until)}, inclusive</dt><dd className="num">{formatMoney(available.owed.neg(), cur)}</dd></div></dl>
-          <details className="upcoming-available-help"><summary>¿Cómo se calcula?</summary><p className="sub">Saldo en tus cuentas menos pagos pendientes hasta esa fecha, incluidos los vencidos. No suma cobros sin confirmar ni mezcla monedas. Usa todos tus pendientes, aunque filtres la lista. No incluye compras sin cargar, el margen de presupuestos ni nuevos proyectados. Si movés un pago a otra fecha dentro del mismo período, el disponible puede mantenerse igual.</p></details>
+          <dl><div><dt>En tus cuentas · {cur}</dt><dd className="num">{formatMoney(available.cash, cur)}</dd></div><div><dt>Pagos hasta el {fmtDayMonth(available.until)}, inclusive</dt><dd className="num">{formatMoney(available.owed.neg(), cur)}</dd></div>{available.estimated.gt(0) && <div><dt>De eso, todavía sin cerrar o con fecha futura</dt><dd className="num">{formatMoney(available.estimated.neg(), cur)}</dd></div>}</dl>
+          <details className="upcoming-available-help"><summary>¿Cómo se calcula?</summary><p className="sub">Saldo en tus cuentas menos pagos pendientes hasta esa fecha, incluidos los vencidos. No suma cobros sin confirmar ni mezcla monedas. Usa todos tus pendientes, aunque filtres la lista. Incluye los resúmenes de tarjeta que todavía no cerraron, con lo que llevás gastado. No incluye compras sin cargar ni el margen de presupuestos. Si movés un pago a otra fecha dentro del mismo período, el disponible puede mantenerse igual.</p></details>
         </div>
       </section>
       {modules.calendario && <Tabs current="lista" items={[{ key: "lista", label: "Lista", href: "/app/proximos" }, { key: "cal", label: "Calendario", href: "/app/calendario" }]} />}

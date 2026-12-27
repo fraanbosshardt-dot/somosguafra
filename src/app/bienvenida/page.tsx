@@ -3,7 +3,6 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireWorkspace } from "@/lib/auth/session";
-import { MODULES, USES } from "@/lib/modules";
 import { COUNTRIES } from "@/lib/countries";
 import { Onboarding } from "./onboarding";
 import { switchWorkspaceAction } from "@/app/actions/sharing";
@@ -29,7 +28,7 @@ export default async function WelcomePage() {
           <button className="btn sm" type="submit">Volver al espacio compartido</button>
         </form>
       )}
-      <Onboarding firstName={user.name.split(" ")[0]} uses={USES} modules={MODULES} guessCountry={guess} detected={detected} />
+      <Onboarding firstName={user.name.split(" ")[0]} guessCountry={guess} detected={detected} />
     </>
   );
 }

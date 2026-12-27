@@ -3,12 +3,15 @@ import type Decimal from "decimal.js";
 import type { Db } from "./ledger";
 import { openObligations, readBalances } from "./ledger";
 import { forecast } from "./forecast";
+import { upcomingCommitments } from "./spendable";
+import { saidNoBills } from "./onboarding";
+import { usualSpending } from "./usual-spending";
 import { isEstimatedGrain, loadSaleHref } from "./grain";
 import { budgetFor, goalsOverview } from "./planning";
-import { formatMoney, ZERO } from "@/lib/money";
+import { formatMoney, round2, ZERO } from "@/lib/money";
 import { fmtDayMonth, fmtPeriod, period } from "@/lib/dates";
 
-export type Insight = { level: "urgent" | "warn" | "info" | "good"; title: string; detail: string; href: string; kind?: "late" };
+export type Insight = { level: "urgent" | "warn" | "info" | "good"; title: string; detail: string; href: string; kind?: "late" | "bills" };
 
 export async function insights(db: Db, ws: string, currency: string, today: Date, pre?: { open?: Awaited<ReturnType<typeof openObligations>> }): Promise<Insight[]> {
   const out: Insight[] = [];
@@ -19,7 +22,7 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
     return [...totals].sort(([a], [b]) => a.localeCompare(b)).map(([code, amount]) => `${code} ${formatMoney(amount, code)}`).join(" + ");
   };
   const in10 = new Date(today.getTime() + 10 * 864e5);
-  const [open, fc, debts, alertCards, b, allGoals, accs, bal] = await Promise.all([
+  const [open, fc, debts, alertCards, b, allGoals, accs, bal, ahead, loaded, usual] = await Promise.all([
     pre?.open ?? openObligations(db, ws, today),
     forecast(db, ws, { currency, today, months: 6 }),
     db.debt.findMany({ where: { workspaceId: ws, status: "ACTIVE", cft: { not: null } }, orderBy: { cft: "desc" }, take: 1 }),
@@ -27,7 +30,11 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
     budgetFor(db, ws, period(today), currency, today),
     goalsOverview(db, ws, today),
     db.account.findMany({ where: { workspaceId: ws, active: true, currency, type: { notIn: ["CREDIT_CARD", "INVESTMENT"] } }, select: { id: true } }),
-    readBalances(db, ws, null),
+    readBalances(db, ws, today.getTime()),
+    upcomingCommitments(db, ws, today, in10),
+    // ¿Hay algún gasto cargado? Sin gastos no se puede decir que está todo en orden.
+    Promise.all([db.recurringRule.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.obligation.count({ where: { workspaceId: ws, direction: "PAYABLE" } }), db.transaction.count({ where: { workspaceId: ws, type: "EXPENSE" } }), db.workspace.findUnique({ where: { id: ws }, select: { modules: true } }).then((w) => (saidNoBills(w?.modules) ? 1 : 0))]).then((n) => n.some((x) => x > 0)),
+    usualSpending(db, ws, currency, today),
   ]);
   const late = open.filter((o) => o.overdue && o.direction === "PAYABLE");
   if (late.length) out.push({ level: "urgent", title: `${late.length} ${late.length === 1 ? "pago atrasado" : "pagos atrasados"} por ${byCurrency(late)}`, detail: late.slice(0, 3).map((o) => o.description).join(" · "), href: "/app/proximos", kind: "late" });
@@ -45,7 +52,7 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
 
   // ¿Alcanza la plata para lo que vence en los próximos 10 días? (cuentas de dinero en la moneda principal)
   {
-    const due = open.filter((o) => o.direction === "PAYABLE" && o.currency === currency && o.dueDate <= in10);
+    const due = [...open.filter((o) => o.direction === "PAYABLE" && o.currency === currency && o.dueDate <= in10).map((o) => ({ ...o, source: o.source ?? null })), ...ahead.filter((o) => o.currency === currency).map((o) => ({ ...o, source: o.kind }))];
     const need = due.reduce((s, o) => s.plus(o.remaining), ZERO);
     if (need.gt(0)) {
       const cash = accs.reduce((s, a) => s.plus(bal.get(a.id) ?? ZERO), ZERO);
@@ -75,8 +82,12 @@ export async function insights(db: Db, ws: string, currency: string, today: Date
   const goals = allGoals.filter((g) => g.onTrack === false);
   if (goals.length) out.push({ level: "info", title: "Objetivos que no llegan a la fecha", detail: goals.map((g) => `${g.goal.name}: necesitás ${formatMoney(g.needed, g.goal.currency)} por mes`).join(" · "), href: "/app/objetivos" });
 
-  if (!out.length) out.push({ level: "good", title: "Todo en orden", detail: "Según lo que cargaste, no hay atrasos ni meses en rojo en los próximos 6 meses. Revisá que estén todos tus ingresos y gastos.", href: "/app/flujo" });
-  const surplus = rows.slice(1, 4).reduce((s, r) => s.plus(r.result), ZERO).dividedBy(3);
-  if (surplus.gt(0)) out.push({ level: "good", title: "Capacidad de ahorro", detail: `En promedio te quedan ${f(surplus)} por mes en los próximos meses.`, href: "/app/objetivos" });
+  if (!out.length && !loaded) out.push({ level: "info", title: "Falta cargar tus gastos", detail: "Agregá alquiler, servicios y otros pagos fijos: sin eso, lo que te queda parece más de lo que es.", href: "/app/recurrentes?nueva=1&tipo=gasto", kind: "bills" });
+  else if (!out.length) out.push({ level: "good", title: "Todo en orden", detail: "Según lo que cargaste, no hay atrasos ni meses en rojo en los próximos 6 meses. Revisá que estén todos tus ingresos y gastos.", href: "/app/flujo" });
+  // Lo que sobra cada mes, descontando también el gasto de todos los días (salvo lo que ya cubre un presupuesto).
+  const next = rows.slice(1, 4), planned = fc.events.filter((e) => e.kind === "budget" && next.some((r) => r.period === period(e.date))).reduce((s, e) => s.minus(e.amount), ZERO).dividedBy(3);
+  const everyday = usual && usual.monthly.gt(planned) ? usual.monthly.minus(planned) : ZERO;
+  const surplus = round2(next.reduce((s, r) => s.plus(r.result), ZERO).dividedBy(3).minus(everyday));
+  if (surplus.gt(0) && loaded) out.push({ level: "good", title: "Capacidad de ahorro", detail: `En promedio te quedarían ${f(surplus)} por mes${everyday.gt(0) ? `, contando ${f(usual!.monthly)} de gasto habitual` : ", sin contar gastos de todos los días que todavía no cargaste"}.`, href: "/app/objetivos" });
   return out;
 }

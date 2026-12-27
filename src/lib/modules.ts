@@ -37,22 +37,10 @@ export function readModules(json: unknown): ModuleState {
   return base;
 }
 
-// Para qué usa la app cada persona → qué funciones conviene prender.
-export const USES: { key: string; title: string; description: string; modules: ModuleKey[] }[] = [
-  { key: "dia", title: "Ordenar los gastos del día a día", description: "Saber en qué se va la plata.", modules: ["presupuestos", "calendario"] },
-  { key: "deudas", title: "Pagar tarjetas y deudas", description: "Cuotas, vencimientos y cancelaciones.", modules: ["tarjetas", "deudas", "calendario"] },
-  { key: "ahorro", title: "Ahorrar para algo", description: "Metas con el aporte mensual que necesitás.", modules: ["objetivos"] },
-  { key: "futuro", title: "Saber cuánto voy a tener", description: "Flujo de caja y simulador.", modules: ["flujo", "simulador"] },
-  { key: "invertir", title: "Seguir mis inversiones", description: "Cartera, rendimientos y patrimonio.", modules: ["inversiones", "activos"] },
-  { key: "agro", title: "Soy productor agropecuario", description: "Ventas de granos con su neto, mes a mes.", modules: ["cereal", "flujo"] },
-  { key: "indep", title: "Trabajo por mi cuenta", description: "Cobros que varían mes a mes.", modules: ["flujo", "informes"] },
-];
-
-export function modulesForUses(uses: string[]): ModuleState {
-  const m = Object.fromEntries(MODULES.map((x) => [x.key, false])) as ModuleState;
-  m.alertas = m.reglas = m.tipos = m.flujo = true;
-  for (const u of uses) USES.find((x) => x.key === u)?.modules.forEach((k) => (m[k] = true));
-  return m;
+// Con qué arranca una cuenta nueva: lo de todos los días. El resto se prende en Configuración → Funciones.
+export function starterModules(): ModuleState {
+  const on: ModuleKey[] = ["tipos", "reglas", "alertas", "flujo", "calendario", "tarjetas", "deudas", "presupuestos", "objetivos", "simulador"];
+  return Object.fromEntries(MODULES.map((m) => [m.key, on.includes(m.key)])) as ModuleState;
 }
 
 export { PLAN_FEATURES, FREE_LIMITS } from "./plan-features";
