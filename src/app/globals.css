@@ -1564,3 +1564,5 @@ select[name=receiptMethod]:focus{border-color:var(--muted);box-shadow:0 0 0 1px 
 @media (max-width:640px){.fixed-bill{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.fixed-bill label:first-child{grid-column:1/-1}.fixed-bill .btn{grid-column:1/-1;justify-self:start}}
 .fixed-bills{scroll-margin-top:80px}
 .hero-missing{margin:8px 0 0;font-size:14px;font-weight:600}.hero-missing a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ev.proj{font-size:12px;font-weight:500;line-height:1.5}
+@media (max-width:900px){.ev.proj{font-size:0}}

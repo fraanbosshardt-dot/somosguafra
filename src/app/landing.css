@@ -768,3 +768,9 @@
 /* La pantalla de ejemplo se lee como la app: textos a la izquierda, aunque la portada esté centrada */
 .lx-phone .lx-hi,.lx-phone .lx-list,.lx-phone .lx-hero-card,.lx-float{text-align:left}
 #historia .ws-eyebrow{font-size:13px}
+/* Los cartelitos van a los costados del teléfono: apenas tocan el borde y no tapan botones, títulos ni importes. */
+.lx-hero-c .lx-phone-wrap{justify-content:center;padding-right:0}
+.lx-hero-c .lx-float{width:max-content}
+.lx-hero-c .lx-float.a{left:auto;right:calc(50% + 142px);top:auto;bottom:250px}
+.lx-hero-c .lx-float.b{right:auto;left:calc(50% + 142px);top:auto;bottom:90px}
+.lx-list b,.lx-list b.n,.lx-list b.p{white-space:nowrap}

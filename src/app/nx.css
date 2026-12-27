@@ -240,3 +240,5 @@
 .nx .obx-safe{display:flex;gap:6px;align-items:center;justify-content:center}.nx .obx-safe svg{width:15px;height:15px;flex:none}
 .nx .obx-one>.form-msg{order:-1;position:sticky;top:64px;z-index:5;margin:0;padding:12px 14px;border-radius:12px;background:var(--nx-neg-soft);color:var(--nx-neg);font-size:14.5px;font-weight:500}
 .nx .obx-one .field .hint{font-weight:400}
+/* Celular: lugar para el botón flotante de ayuda, así no tapa el final del registro ni del ingreso */
+@media (max-width:900px){.nx.auth .auth-main{padding-bottom:calc(104px + env(safe-area-inset-bottom,0px))}}
